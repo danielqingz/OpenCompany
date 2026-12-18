@@ -69,6 +69,42 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(c.state["run"]["status"], "paused")
         self.assertIn("项目已暂停", c.state["events"][-1]["detail"])
 
+    def test_an_unusable_reply_says_what_was_wrong(self):
+        for n, (reply, wrong) in enumerate((({"verdict": "pass"}, "缺少 'artifact'"), ({"artifact": ""}, "无效文本"))):
+            replies = iter([(plan(), 400, 100), (reply, 100, 50)])
+            c = Company(Path(self.db).with_name(f"{n}.db"), lambda *_: (lambda *a: next(replies)), background=False)
+            c.start(GOAL, TEST_KEY, "1")
+            c.tick(); c.tick()
+            self.assertIn("模型返回的内容不符合要求：" + wrong, c.state["events"][-1]["detail"])
+
+    def test_long_handovers_are_shortened_and_follow_ups_do_not_chain(self):
+        seen = {}
+        def factory(key, conn):
+            def call(tier, instructions, raw):
+                item = json.loads(raw)
+                seen[item["task"]] = item
+                if item["task_id"] == "plan":
+                    return plan(), 400, 100
+                data = dict(artifact="开头。" + "很长的方案正文。" * 2000 + "结尾。", verdict="pass")
+                if not item["review"] and not item["final"]:  # Everyone tries to hand off one more task.
+                    data["action"] = dict(kind="task", title="再拆一层：" + item["task"][:20], detail="继续细化", agent="op")
+                return data, 100, 50
+            return call
+        c = Company(self.db, factory, background=False)
+        c.start(GOAL, TEST_KEY, "5")
+        for _ in range(60):
+            if not c.tick():
+                break
+        self.assertEqual(c.state["inbox"][-1]["kind"], "acceptance")  # 16,000-character drafts did not sink it.
+        handed = seen["审核招募文字"]["dependencies"][0]
+        self.assertLess(len(handed), 16000)
+        self.assertTrue("开头。" in handed and handed.endswith("结尾。") and "中间略去" in handed)
+        self.assertIn("shortened", seen["审核招募文字"])
+        self.assertIn("shortened", [e["kind"] for e in c.state["events"]])
+        titles = [t["title"] for t in c.state["tasks"]]
+        self.assertTrue(any(x.startswith("再拆一层：活动定位") for x in titles))
+        self.assertFalse(any(x.startswith("再拆一层：再拆一层") for x in titles))
+
     def test_a_call_that_never_returns_is_reported_then_released(self):
         c = self.company()
         c.tick()

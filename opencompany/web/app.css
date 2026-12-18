@@ -173,6 +173,10 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--field);padding:1
 #handover>summary{font-weight:500;color:var(--muted);cursor:pointer}
 #handover>summary:hover,#handover[open]>summary{color:var(--ink)}
 #handover textarea,#repo{display:block;width:100%;margin-top:.6rem}
+#effort{display:block;width:100%;margin:.5rem 0 0;padding:0;accent-color:var(--teal)}
+.stops{display:flex;justify-content:space-between;font-size:.8rem;color:var(--muted)}
+.stops span:nth-child(2){transform:translateX(-10%)}
+label[for=effort]{display:block;margin-top:1rem}
 label.check{display:flex;gap:.5rem;align-items:center;margin-top:.8rem;font-weight:400}
 label.check input{width:auto;margin:0}
 .pick{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-top:.6rem}

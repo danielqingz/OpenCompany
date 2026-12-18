@@ -67,7 +67,7 @@ class AdapterTest(unittest.TestCase):
         a.finish = "length"
         self.assertEqual(a(tier, "Return JSON", "任务"), (None, 30, 9))
         with self.assertRaises(NoGeneration):
-            a(tier, "Return JSON", "长" * 9000)
+            a(tier, "Return JSON", "长" * 13000)
 
     def test_anthropic_messages(self):
         tier = tiers(PLATFORMS["anthropic"]["models"])["senior"]
@@ -83,7 +83,7 @@ class AdapterTest(unittest.TestCase):
         a.count = 40
         self.assertEqual(a(tier, "Return JSON", "task"), ({"x": 2}, 40, 12, 0))
         self.assertEqual(a.headers()["x-api-key"], "k")
-        a.count = 17000
+        a.count = 33000
         with self.assertRaises(NoGeneration):
             a(tier, "Return JSON", "task")
 

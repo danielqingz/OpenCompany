@@ -17,15 +17,15 @@ from test_runtime import GOAL, TEST_KEY, plan
 class AdapterToolsTest(unittest.TestCase):
     def test_openai_sends_tools_and_counts_their_fees(self):
         tier = with_tools(tiers(PLATFORMS["openai"]["models"])["standard"], "openai")
-        self.assertEqual((tier.tools, tier.salary), (True, 16000 + TOOL_ROOM))
+        self.assertEqual((tier.tools, tier.salary), (True, 24000 + TOOL_ROOM))
         class Fake(OpenAI):
             def post(self, route, body):
                 assert [t["type"] for t in body["tools"]] == ["web_search", "code_interpreter"]
-                assert "text" not in body
                 if route == "/input_tokens":
-                    assert "max_tool_calls" not in body  # The counting endpoint rejects generation settings.
+                    # The counting endpoint rejects generation settings.
+                    assert "max_tool_calls" not in body and "text" not in body
                     return {"input_tokens": 900}
-                assert body["max_tool_calls"] == 3
+                assert body["max_tool_calls"] == 3 and body["text"] == {"format": {"type": "json_object"}}
                 return dict(status="completed", usage=dict(input_tokens=21000, output_tokens=700), output=[
                     dict(type="web_search_call"), dict(type="web_search_call"), dict(type="code_interpreter_call"),
                     dict(type="message", content=[dict(type="output_text", text="我先查一下 {草稿}。")]),
@@ -56,6 +56,29 @@ class AdapterToolsTest(unittest.TestCase):
                 raise NoGeneration("平台拒绝了请求（400）：Unknown parameter: 'model'.")
         with self.assertRaises(NoGeneration):  # Never strip what the request cannot do without.
             Stubborn(TEST_KEY)(tier, "Return JSON", "{}")
+
+    def test_prose_instead_of_json_becomes_the_deliverable(self):
+        from opencompany.provider import NoGeneration
+        tier = with_tools(tiers(PLATFORMS["openai"]["models"])["standard"], "openai")
+        class Fake(OpenAI):
+            tries = []
+            def post(self, route, body):
+                if route == "/input_tokens":
+                    return {"input_tokens": 900}
+                Fake.tries.append("text" in body)
+                if "text" in body:  # This platform will not combine JSON mode with tools.
+                    raise NoGeneration("平台拒绝了请求（400）：Web search cannot be used with JSON mode.")
+                return dict(status=self.status, usage=dict(input_tokens=6920, output_tokens=2192), output=[
+                    dict(type="message", content=[dict(type="output_text", text="# 用户与 MVP 定义\n\n目标用户是独立开发者。")])])
+        a = Fake(TEST_KEY)
+        a.status = "completed"
+        value, i, o, fee = a(tier, "Return JSON", "{}")
+        self.assertEqual((value, i, o, fee), ({"artifact": "# 用户与 MVP 定义\n\n目标用户是独立开发者。"}, 6920, 2192, 0))
+        self.assertEqual(Fake.tries, [True, False])
+        self.assertIn("已把全文当作成果", a.note)
+        a.status = "incomplete"
+        self.assertIsNone(a(tier, "Return JSON", "{}")[0])
+        self.assertIn("没有给出完整回复（incomplete）", a.note)
 
     def test_anthropic_resumes_a_paused_tool_loop(self):
         tier = with_tools(tiers(PLATFORMS["anthropic"]["models"])["standard"], "anthropic")

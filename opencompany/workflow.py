@@ -7,6 +7,10 @@ DEPARTMENTS = ("product", "engineering", "design", "qa", "data", "legal",
                "finance", "marketing", "hr", "ops")
 DECISIONS = ("direction", "design", "hire", "budget", "publish", "external_spend")
 MAX_TASKS = 60
+# How much process a company puts around the work. Chosen once per company, like a model's effort.
+EFFORT = {"instant": dict(tasks=5, rework=0, legal=False, delegate=False),
+          "medium": dict(tasks=9, rework=1, legal=True, delegate=True),
+          "high": dict(tasks=14, rework=2, legal=True, delegate=True)}
 MAX_INBOX = 80
 INSTRUCTIONS = """Return one JSON object, never a markdown wrapper. Complete only safe and
 authorized text work. No connectors, executing code, posting, buying, real-world contacting or
@@ -24,7 +28,7 @@ PLAN = """You are the founding COO. For the user's goal return
 "tasks":[{"id":"short_id","title":"brief title","agent":"short_id","instruction":"concrete internal deliverable","deps":["only earlier task IDs"],"review":false}]}.
 When worker_count is given return EXACTLY worker_count agents. The COO and legal already have
 their own seats and must never appear in agents. Otherwise use 2–7 workers.
-Choose roles and the number per department for THIS brief. Use 14 tasks at most.
+Choose roles and the number per department for THIS brief. Use at most max_tasks tasks.
 When models is given it lists every model the CEO connected, with its price per million tokens.
 Give each worker the one that fits the difficulty of their tasks. Without models omit model. Launch independent departments together (deps=[]). Prefer two or three parallel
 workstreams when possible. Only add dependencies for inputs a worker actually needs,
@@ -120,7 +124,7 @@ def task(id_, title, owner, instruction, deps, review=False, round_=0, gate=None
                 review=review, revision=round_, gate=gate, status="waiting" if gate else "queued")
 
 
-def parse_plan(value, staffing="auto", conn=None, worker_count=None, pool=()):
+def parse_plan(value, staffing="auto", conn=None, worker_count=None, pool=(), max_tasks=14):
     conn = conn or connection("c1")
     offered = {c["id"]: c for c in pool}
 
@@ -132,7 +136,7 @@ def parse_plan(value, staffing="auto", conn=None, worker_count=None, pool=()):
         raise ValueError("首批员工数量不合规")
     if worker_count is not None and len(people) != worker_count:
         raise ValueError(f"负责人应安排 {worker_count} 个业务岗位")
-    if not isinstance(jobs, list) or not len(people) <= len(jobs) <= 14:
+    if not isinstance(jobs, list) or not len(people) <= len(jobs) <= max_tasks:
         raise ValueError("任务数量不合规")
     agents = {a["id"]: a for a in (dict(agent(
         r["id"], r["name"], r["department"], r["tier"], placed(r)), chosen=placed(r) is not conn or r.get("model") == conn["id"])

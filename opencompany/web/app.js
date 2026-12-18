@@ -663,6 +663,13 @@ async function action(path,body,done){
   }
   finally{busy=false;await refresh();}
 }
+// Work effort: how much process the company puts around the work.
+const EFFORTS=[['instant','最多 5 项任务，不返工，不做法务终审，成员不互相派活'],
+               ['medium','最多 9 项任务，返工 1 轮，法务终审'],
+               ['high','最多 14 项任务，返工 2 轮，法务终审']];
+const effort=()=>EFFORTS[Number($('effort').value||1)]||EFFORTS[1];
+$('effort').oninput=()=>{$('effort-hint').textContent=effort()[1];};
+$('effort').oninput();
 $('setup').ontoggle=()=>{
   $('start-button').textContent=$('setup').open?'生成分工':'下一步';
 };
@@ -691,6 +698,7 @@ $('start').onsubmit=async e=>{
   const materials=await handoverUploads();
   if(materials.length)fields.materials=materials;
   if($('tools').checked)fields.tools=true;
+  fields.effort=effort()[0];
   action('/start',fields,()=>{clearKeys();handover=choose([]);$('picked').replaceChildren();$('notes').value=$('repo').value='';});
 };
 $('hire').onsubmit=e=>{

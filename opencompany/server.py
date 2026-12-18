@@ -64,7 +64,7 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get("Content-Type") != "application/json"):
             return self.reply(403,'{"error":"只接受本机同源请求"}')
         custom = {"base_url", "model", "input_price", "output_price"}
-        routes = {"/api/company/start": ("start", {"budget"}, {"goal", "mission", "materials", "tools", "key", "staffing", "platform", "office", "connections", "team_size", "confirm_team", "company_name"} | custom),
+        routes = {"/api/company/start": ("start", {"budget"}, {"goal", "mission", "materials", "tools", "effort", "key", "staffing", "platform", "office", "connections", "team_size", "confirm_team", "company_name"} | custom),
                   "/api/company/materials": ("materials", {"uploads"}, set()),
                   "/api/company/goals": ("goals", set(), {"mission", "goal", "backlog"}),
                   "/api/company/next": ("advance", set(), {"goal", "budget"}),

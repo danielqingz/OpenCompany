@@ -59,6 +59,10 @@
             <label>薪资预算 ($)<input id="budget" type="text" inputmode="decimal" value="0.25" required></label>
           </div>
           <p class="hint" id="team-hint"></p>
+          <label for="effort">工作强度</label>
+          <input id="effort" type="range" min="0" max="2" step="1" value="1" aria-describedby="effort-hint">
+          <div class="stops" aria-hidden="true"><span>Instant</span><span>Medium</span><span>High</span></div>
+          <p class="hint" id="effort-hint"></p>
           <div id="api"></div>
           <button type="button" id="add-api">＋ 添加模型</button>
           <label class="check"><input type="checkbox" id="tools"> 允许联网查资料、在平台沙箱里运行代码</label>

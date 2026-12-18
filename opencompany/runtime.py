@@ -10,8 +10,8 @@ from contextlib import closing
 from uuid import uuid4
 
 from .provider import (Tier, connect, connection, cost, usage_count, NoGeneration,
-                       with_tools, tool_reserve)
-from .workflow import (DECISIONS, MAX_TASKS, MAX_INBOX,
+                       with_tools, tool_reserve, estimate, light, shorten, TOOL_ROOM, TOOL_OVERHEAD)
+from .workflow import (DECISIONS, EFFORT, MAX_TASKS, MAX_INBOX,
                       timestamp, label, api_key, money, agent, task, parse_plan,
                       attach_reviews, reserve_for, check_text)
 from .sample import SAMPLE_GOAL, BUTTONS, sample_response
@@ -168,13 +168,22 @@ class Company(BackOffice, Library):
             self._start(text, dict(self.keys), budget, "live", r["staffing"], pool, r.get("office", False),
                         r.get("team_size"), r.get("confirm_team"), r.get("company_name") or "OpenCompany",
                         mission=self.firm["mission"], company=r.get("company") or r["id"],
-                        earlier=earlier[-3:], tools=bool(r.get("tools")))
+                        earlier=earlier[-3:], tools=bool(r.get("tools")),
+                        effort=r.get("effort", "high"))
 
     def conn(self, id_):
         found = next((c for c in self.state["run"]["connections"] if c["id"] == id_), None)
         if not found:
             raise ValueError("未知的 API 连接")
         return found
+
+    def effort(self):
+        return EFFORT[self.state["run"].get("effort", "high")]
+
+    def task_cap(self):
+        """Every worker needs a task and the plan needs its final one, whatever the effort."""
+        r = self.state["run"]
+        return max(self.effort()["tasks"], (r["team_size"] - 1) if r.get("team_size") else 0)
 
     def tier(self, a, name=None, tools=None):
         conn = self.conn(a["provider"])
@@ -259,12 +268,14 @@ class Company(BackOffice, Library):
 
     def start(self, goal="", key="", budget=None, staffing="auto", platform="openai", office=False,
               connections=None, team_size=None, confirm_team=None, company_name="", mission="",
-              materials=None, tools=False, **custom):
+              materials=None, tools=False, effort="high", **custom):
         # The long-term goal is optional. Without a first milestone the team works on it directly.
         mission = label(mission, 4000) if mission != "" else ""
         goal, budget = label(goal or mission, 4000), money(budget)
         if staffing not in ("auto", "lean"):
             raise ValueError("请选择自动或精简团队")
+        if effort not in EFFORT:
+            raise ValueError("请选择工作强度")
         if (type(office) is not bool or type(tools) is not bool
                 or (confirm_team is not None and type(confirm_team) is not bool)):
             raise ValueError("无效设置")
@@ -304,7 +315,8 @@ class Company(BackOffice, Library):
             for value in [c["base_url"], *(level["model"] for level in c["tiers"].values())]:
                 check_text(value, keys.values())
         self._start(goal, keys, budget, "live", staffing, pool, office, team_size, confirm_team,
-                    company_title(company_name, keys.values()), mission=mission, intake=(docs, skipped), tools=tools)
+                    company_title(company_name, keys.values()), mission=mission, intake=(docs, skipped), tools=tools,
+                    effort=effort)
 
     def planning(self):
         run = self.state["run"]
@@ -384,7 +396,8 @@ class Company(BackOffice, Library):
         return heir
 
     def _start(self, goal, keys, budget, mode, staffing, pool, office, team_size, confirm_team,
-               company_name="OpenCompany", mission="", company=None, earlier=(), intake=None, tools=False):
+               company_name="OpenCompany", mission="", company=None, earlier=(), intake=None, tools=False,
+               effort="high"):
         conn = pool[0]
         with self.cv:
             if self.state["run"] and self.state["run"]["status"] not in TERMINAL:
@@ -393,7 +406,7 @@ class Company(BackOffice, Library):
                 self.firm = dict(mission=mission, backlog=[])
             self.state = dict(run=dict(id=uuid4().hex, goal=goal, company_name=company_name,
                                        company=company or uuid4().hex, mission=mission, earlier=list(earlier),
-                                       tools=tools,
+                                       tools=tools, effort=effort,
                                        budget=budget, spent=0, held=0,
                                        status="running", mode=mode, staffing=staffing, opened=timestamp(),
                                        connections=pool, office=office, team_size=team_size,
@@ -638,8 +651,12 @@ class Company(BackOffice, Library):
                 raise ValueError("未知员工")
             if kind == "consult":
                 self.consult(source, proposal["agent"], title, detail)
+            elif source.get("followup") or not self.effort()["delegate"]:
+                # One step of delegation is enough, and none at the lightest effort.
+                # Chains of follow-ups are how small goals grow large.
+                raise ValueError("跟进任务不再派生新任务")
             else:
-                self.followup(title, proposal["agent"], instruction or detail, source["id"])
+                self.followup(title, proposal["agent"], instruction or detail, source["id"])["followup"] = True
             return
         if kind not in DECISIONS:
             raise ValueError("无效审批类型")
@@ -682,11 +699,12 @@ class Company(BackOffice, Library):
 
     def rework(self, review, feedback, ceo=False):
         original = self.find(review["deps"][0])
-        if not ceo and (review["revision"] >= 2 or len(self.state["tasks"]) + 2 > MAX_TASKS):
+        if not ceo and (review["revision"] >= self.effort()["rework"]
+                        or len(self.state["tasks"]) + 2 > MAX_TASKS):
             # Keep the work moving. The latest draft goes forward and the reviewer's remaining
             # objections travel with it to the CEO, who has the final say anyway.
             review.update(verdict="pass", reserved=True)
-            self.event("review_reserved", f'{original["title"]}已返工两轮，带着审核人的保留意见继续', review)
+            self.event("review_reserved", f'{original["title"]}不再返工，带着审核人的保留意见继续', review)
             return False
         previous = list(self.state["tasks"])
         # A revision reads the previous draft, but no older rejected versions.
@@ -793,7 +811,7 @@ class Company(BackOffice, Library):
                            t["id"], amount=shortage, blocking_task=t["id"])
                 pending.add(t["id"])
                 continue
-            c = self.context(t, a)
+            c = self.context(t, a, tier)
             entry = dict(task=t["id"], status="reserved", input=None, output=None, cost=reserve,
                          model=tier.model, at=timestamp(), reservation=reserve,
                          started=time.time(), **(dict(with_tools=True) if tier.tools else {}))
@@ -843,7 +861,7 @@ class Company(BackOffice, Library):
         self.save()
         return None
 
-    def context(self, t, a):
+    def context(self, t, a, tier=None):
         r = self.state["run"]
         related = [f'{x["title"]} v{x.get("version", 1)}: {x["text"]}'
                    for x in self.state["artifacts"] if x["task"] in t["deps"] and x["task"] != "plan"]
@@ -878,11 +896,37 @@ class Company(BackOffice, Library):
                                    input_usd_per_million=c["tiers"]["senior"]["input_rate"] / 100,
                                    output_usd_per_million=c["tiers"]["senior"]["output_rate"] / 100)
                               for c in r["connections"] if self.has_key(c)]
+        if t["id"] == "plan":
+            data["max_tasks"] = self.task_cap()
         if t["id"] == "plan" and r.get("team_size"):
             data.update(team_size=r["team_size"], worker_count=r["team_size"] - 2)
         if t.get("consultation"):
             data["consultation"] = t["consultation"]
+        if tier and r["mode"] != "sample":
+            self.fit(data, t, a, tier)
         return json.dumps(data, ensure_ascii=False)
+
+    def fit(self, data, t, a, tier):
+        """Make the request fit this member's input room instead of failing the task: drop background
+        first, then shorten the work handed over, keeping its opening and end."""
+        weigh = estimate if self.conn(a["provider"])["api"] == "chat" else light
+        room = (tier.salary - tier.output - (TOOL_ROOM + TOOL_OVERHEAD if tier.tools else 0)
+                - weigh(prompt(t, a, self.rulebook(), tier.tools)) - 400)
+        size = lambda: weigh(json.dumps(data, ensure_ascii=False))
+        if size() <= room:
+            return
+        for background in ("earlier_milestones", "memory"):
+            if data.get(background) and size() > room:
+                data[background] = []
+        handed = data.get("dependencies") or []
+        weight = sum(weigh(d) for d in handed)
+        if handed and size() > room and weight:
+            share = max(0.1, (weight - (size() - room)) / weight) * 0.95
+            data["dependencies"] = [shorten(d, int(len(d) * share)) for d in handed]
+            data["shortened"] = ("Earlier work was shortened to fit. Work from what is shown and say "
+                                 "so if something essential seems to be missing.")
+            self.event("shortened", f'前序成果较长，交给{a["name"]}时已截短', t)
+
 
     def tick(self):
         with self.cv:
@@ -908,13 +952,14 @@ class Company(BackOffice, Library):
                 if entry["status"] != "reserved":
                     self.late(t, tier, entry, i, o, fee, uncertain)
                 else:
-                    self.settle(t, a, tier, entry, value, i, o, fee, uncertain, reason)
+                    self.settle(t, a, tier, entry, value, i, o, fee, uncertain, reason,
+                                getattr(provider, "note", ""))
             except Exception as error:  # Never leave a member "working" because of a bug here.
                 self.crashed(error, t, a, entry)
             self.cv.notify_all()
         return True
 
-    def settle(self, t, a, tier, entry, value, i, o, fee, uncertain, reason):
+    def settle(self, t, a, tier, entry, value, i, o, fee, uncertain, reason, note=""):
         r = self.state["run"]
         a["status"] = "idle"
         if uncertain:
@@ -939,12 +984,14 @@ class Company(BackOffice, Library):
             else:
                 try:
                     self.accept(t, value)
-                except (ValueError, TypeError, KeyError, AttributeError):
+                except (ValueError, TypeError, KeyError, AttributeError) as error:
                     t.update(status="failed", retryable=True)
                     if not reason and value is None and o >= tier.output:
                         reason = (f"输出达到这位成员单项任务的上限（{tier.output} tokens），内容被截断。"
                                   "可以把任务写得更具体，或给这位成员换资深模型后重试。")
-                    self.event("failed", reason or "模型返回的内容不符合要求，可以重试。", t)
+                    # Say what was wrong with the reply: the adapter's note, or what the check tripped on.
+                    wrong = note or (f"缺少 {error}" if isinstance(error, KeyError) else str(error))
+                    self.event("failed", reason or f"模型返回的内容不符合要求：{wrong}。可以重试。", t)
         if r.get("stopping") and not any(job["status"] == "running" for job in self.state["tasks"]):
             self.stop()
         self.save()
@@ -1028,7 +1075,7 @@ class Company(BackOffice, Library):
                 self.event("failed", f"分工人数不符。需要 {count-2} 个业务岗位，可让负责人重试。", t)
                 return
             people, jobs = parse_plan(value, r.get("staffing", "auto"), pool[0],
-                                      count - 2 if count else None, pool)
+                                      count - 2 if count else None, pool, self.task_cap())
             chosen = [member for member in people if member.pop("chosen")]
             for member in chosen:  # The planner matched this model to the work. Finance leaves it alone.
                 member["pinned"] = True

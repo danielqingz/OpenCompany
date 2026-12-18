@@ -66,7 +66,7 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   await flush();
   assert.deepEqual(calls,[['/api/company/start',{company_name:'云笺',mission:'小说工作室',budget:'1',team_size:7,office:true,
     confirm_team:true,connections:[{platform:'openai',model:'large',key:'fake-key-one'},
-      {platform:'second',model:'writer',key:'fake-key-two'}]}]]);
+      {platform:'second',model:'writer',key:'fake-key-two'}],effort:'medium'}]]);
   assert.equal(key.value+row[3].value,'');
   console.log('Launch: size, model prices, info, row validation, multi-key submission and clearing passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

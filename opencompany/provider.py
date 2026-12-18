@@ -17,7 +17,9 @@ class Tier:
 
 
 # Output includes any reasoning tokens. 3000 proved too small for a real deliverable in Chinese.
-LIMITS = {"standard": (16000, 6000), "senior": (24000, 8000)}
+# The fixed prompt, the rules and the tool definitions already take several thousand input tokens,
+# so the input side needs real room for the work being handed over.
+LIMITS = {"standard": (24000, 6000), "senior": (40000, 8000)}
 
 # Standard pay-as-you-go USD list prices per 1M tokens (input, output), read from each
 # pricing page on 2026-12-15. No cache, batch or regional adjustments. Check before use.
@@ -145,6 +147,18 @@ def last_json(texts):
     return None
 
 
+def answer(texts):
+    """The reply as the agreed JSON object. A model that wrote plain prose instead still did the
+    work, so its text becomes the deliverable rather than a failed task. Returns (value, note)."""
+    value = last_json(texts)
+    if value is not None:
+        return value, ""
+    text = "\n".join(texts).strip()
+    if not text:
+        return None, "模型的回复是空的"
+    return {"artifact": text}, "模型没有按约定的 JSON 格式回复，已把全文当作成果"
+
+
 def cost(tier, inputs, outputs):
     return (tier.input_rate * inputs + tier.output_rate * outputs + 99) // 100
 
@@ -195,9 +209,28 @@ def estimate(text):
     return wide * 3 // 2 + (len(text) - wide + 1) // 2 + 64
 
 
+TOOL_OVERHEAD = 5000  # Roughly what the tool definitions add to every request that carries them.
+
+
+def light(text):
+    """A realistic estimate for platforms that count exactly before dispatch. Used only to decide
+    how much handed-over work fits; the platform's own count still has the last word."""
+    wide = sum(ord(c) > 127 for c in text)
+    return wide * 6 // 5 + (len(text) - wide) * 3 // 10 + 64
+
+
+def shorten(text, keep):
+    """Keep the opening and the end of a long document, and say how much was left out."""
+    if len(text) <= keep:
+        return text
+    head, tail = keep * 7 // 10, keep * 3 // 10
+    return f"{text[:head]}\n…（中间略去 {len(text) - head - tail} 字）…\n{text[len(text) - tail:]}"
+
+
 class Adapter:
     def __init__(self, key, base_url):
         self.key, self.base_url = key, base_url
+        self.note = ""  # Why the last reply could not be used as it came, if it could not.
 
     def headers(self):
         return {"Authorization": "Bearer " + self.key} if self.key else {}
@@ -255,16 +288,28 @@ class OpenAI(Adapter):
             body["text"] = {"format": {"type": "json_object"}}
         counted(lambda: self.send("/input_tokens", body),
                 tier.salary - tier.output - (TOOL_ROOM if tier.tools else 0))
-        data = self.send("", dict(body, max_output_tokens=tier.output, store=False,
-                                  service_tier="default", reasoning={"effort": "low"}, **extra))
+        request = dict(body, max_output_tokens=tier.output, store=False, service_tier="default",
+                       reasoning={"effort": "low"}, **extra)
+        if tier.tools:
+            # Ask for JSON mode with tools as well. If the platform refuses the combination,
+            # the refusal costs nothing and the request goes again without it.
+            try:
+                data = self.send("", dict(request, text={"format": {"type": "json_object"}}))
+            except NoGeneration:
+                data = self.send("", request)
+        else:
+            data = self.send("", request)
         usage = data["usage"]
         i, o = usage_count(usage["input_tokens"]), usage_count(usage["output_tokens"])
         value, fee = None, 0
         try:
             items = data["output"]
             if data.get("status") == "completed":
-                value = last_json([c["text"] for item in items if item.get("type") == "message"
-                                   for c in item.get("content", []) if c.get("type") == "output_text"])
+                value, self.note = answer([c["text"] for item in items if item.get("type") == "message"
+                                           for c in item.get("content", []) if c.get("type") == "output_text"])
+            else:
+                why = (data.get("incomplete_details") or {}).get("reason") or data.get("status")
+                self.note = f"平台没有给出完整回复（{why}）"
             kinds = [item.get("type") for item in items]
             fee = (TOOL_FEES["openai"]["search"] * kinds.count("web_search_call")
                    + TOOL_FEES["openai"]["sandbox"] * ("code_interpreter_call" in kinds))
@@ -307,9 +352,11 @@ class Anthropic(Adapter):
         value = None
         if data.get("stop_reason") == "end_turn":
             try:
-                value = last_json([b["text"] for b in data["content"] if b.get("type") == "text"])
+                value, self.note = answer([b["text"] for b in data["content"] if b.get("type") == "text"])
             except (KeyError, TypeError):
                 pass
+        else:
+            self.note = f'平台没有给出完整回复（{data.get("stop_reason")}）'
         return value, i, o, TOOL_FEES["anthropic"]["search"] * searches
 
 
@@ -329,7 +376,9 @@ class Chat(Adapter):
         try:
             choice = data["choices"][0]
             if choice.get("finish_reason") == "stop":
-                value = parse(choice["message"]["content"])
+                value, self.note = answer([choice["message"]["content"]])
+            else:
+                self.note = f'平台没有给出完整回复（{choice.get("finish_reason")}）'
         except (KeyError, IndexError, TypeError, ValueError):
             pass
         return value, i, o

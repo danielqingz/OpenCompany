@@ -121,8 +121,8 @@ class BackOffice:
 
     def legal_review(self, final, revision):
         tasks = self.state["tasks"]
-        if not self.office() or not any(a["id"] == "legal" and a["status"] != "removed"
-                                        for a in self.state["agents"]):
+        if not self.office() or not self.effort()["legal"] or not any(
+                a["id"] == "legal" and a["status"] != "removed" for a in self.state["agents"]):
             return
         if any(t["review"] and t["agent"] == "legal" and t["deps"][0] == final["id"]
                and not t.get("replaced_by") for t in tasks):

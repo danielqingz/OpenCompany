@@ -130,7 +130,7 @@ class RunTest(unittest.TestCase):
         self.finish_available(c)
         self.assertEqual(self.calls, [])
         item = c.snapshot()["inbox"][0]
-        self.assertEqual(item["amount"], cost(TIERS["standard"], 10000, 6000)-1)
+        self.assertEqual(item["amount"], cost(TIERS["standard"], 18000, 6000)-1)
         c.decide(item["id"], False)
         self.finish_available(c)
         self.assertEqual(c.snapshot()["run"]["status"], "failed")
@@ -146,7 +146,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(s["run"]["status"], "failed")
 
     def test_budget_approval_and_usage_violation_stop(self):
-        c = self.company(lambda *_: (plan(), 16000, 100))
+        c = self.company(lambda *_: (plan(), 24000, 100))
         c.start(GOAL, TEST_KEY, "0.000001")
         self.finish_available(c)
         item = c.snapshot()["inbox"][0]
@@ -236,7 +236,7 @@ class AdapterTest(unittest.TestCase):
         a.calls = 0
         self.assertEqual(a(TIERS["standard"], "Return JSON", "test"), ({"x": 1}, 22, 5, 0))
         self.assertEqual(a.calls, 1)
-        with patch.object(a, "post", return_value={"input_tokens": 12000}) as mock:
+        with patch.object(a, "post", return_value={"input_tokens": 20000}) as mock:
             with self.assertRaises(NoGeneration):
                 a(TIERS["standard"], "Return JSON", "test")
             self.assertEqual(mock.call_count, 1)
