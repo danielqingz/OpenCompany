@@ -95,7 +95,6 @@ Switch it on and agents can search the web and run code in the model provider's 
 </table>
 
 <p align="center">
-  <img src="assets/readme/launch.png" alt="New company form: name, long-term goal, first milestone, and material from an existing project" width="49%" />
   <img src="assets/readme/rules.png" alt="Company rules: one charter and five editable procedures" width="49%" />
 </p>
 
@@ -105,7 +104,7 @@ Switch it on and agents can search the web and run code in the model provider's 
 - **Pay ledger**: what every call cost and who it was for.
 - **Change things mid-run**: add an agent, switch a model, add material. No restart.
 - **Pause, resume, retry**: a failed task tells you what the provider said.
-- **History**: each milestone is archived on its own, with deliverables as Markdown.
+- **History** keeps each milestone, including Markdown drafts and versioned web projects.
 - **No dependencies**: Python standard library only. Data lives in a local SQLite file.
 
 ---
@@ -133,6 +132,10 @@ Default models and prices are listed in the [runtime guide](docs/RUNTIME.md) (Ch
 
 ## Install
 
+**Desktop preview**　[Build for macOS or Windows](docs/DESKTOP.md). The desktop bundle includes Python and stores projects in your user data folder. Signed installers are not yet available.
+
+### Run from source
+
 You need Python 3.10+ and an API key from a model provider. A local Ollama model needs no key.
 
 ```sh
@@ -145,9 +148,17 @@ python3 -m opencompany --open
 - **macOS**: or double-click [OpenCompany.command](OpenCompany.command)
 - If the browser doesn't open, go to [127.0.0.1:8741](http://127.0.0.1:8741/). Press Ctrl+C to stop.
 
+### Try the app before signing off
+
+Choose **做应用** or ask for an offline rock-paper-scissors app with a scoreboard. To override automatic routing, use **公司与团队设置** → **交付类型**. Review the delivery format at team approval.
+
+Click **运行应用**, play a round, then approve or request changes. **下载项目 ZIP** exports the HTML, CSS and JavaScript. Inspect generated code before running it outside the preview sandbox. Unzip and open index.html to run locally.
+
+[Rock-paper-scissors example](examples/rock-paper-scissors/)
+
 ### First run
 
-Connect one model, pick four agents, leave web and sandbox off. The interface is in Chinese, so the labels below are too.
+Connect one model. Leave team size and effort on **自动** (Auto) and keep web and sandbox off. The interface is in Chinese, so the labels below are too.
 
 | Field | Example |
 | --- | --- |
@@ -155,7 +166,11 @@ Connect one model, pick four agents, leave web and sandbox off. The interface is
 | 长期目标 (long-term goal) | Help our neighborhood book club welcome first-time readers. |
 | 第一个里程碑 (first milestone) | Write a 100-word invitation and a 60-minute agenda. |
 
-Click **下一步** to choose the team size and model, **生成分工** to see the lead's plan, then **确认开工** to start. Answer requests at the desks and sign off at the end.
+Enter a goal or pick a template, then select a model. If Ollama is detected, you can switch to a local model. Find the optional company name and first milestone under **公司与团队设置**.
+
+Click **生成分工** to review the team and estimated remaining pay, then **确认开工** to start. Answer requests at the desks and sign off at the end.
+
+The example above calls for two deliverables. Try “Write a tagline for our book club” instead. For simple copy, the lead assigns a writer and an independent checker. Legal stays on standby. Send the plan back before kickoff if you want research or a fuller review.
 
 ---
 

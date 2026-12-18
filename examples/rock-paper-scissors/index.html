@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拳台 01 — 石头剪刀布</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<header><h1><i></i>石头剪刀布</h1><button id="clear">清零</button></header>
+<section class="arena" aria-label="对战区">
+  <div class="player"><span>玩家</span><b id="you">00</b><div id="left" class="hand"></div></div>
+  <div class="mid"><small id="round">第 01 局</small><strong>VS</strong><span id="draw">平局 0</span></div>
+  <div class="cpu"><span>电脑</span><b id="cpu">00</b><div id="right" class="hand"></div></div>
+</section>
+<div id="message" role="status" aria-live="polite">选一招，开局！</div>
+<nav aria-label="出招">
+  <button data-move="0"><span></span>石头<kbd>1</kbd></button>
+  <button data-move="1"><span></span>剪刀<kbd>2</kbd></button>
+  <button data-move="2"><span></span>布<kbd>3</kbd></button>
+</nav>
+</main>
+<script src="app.js"></script>
+</body></html>

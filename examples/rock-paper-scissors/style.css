@@ -1,0 +1,41 @@
+*{box-sizing:border-box}
+:root{--mint:#7ef6ca;--pink:#ff9289;--white:#fff7e3;--ink:#161529;color:var(--white);background:#10101e;font:600 16px/1.4 system-ui,"PingFang SC",sans-serif;color-scheme:dark}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:radial-gradient(ellipse at top,#30284c,transparent 78%),radial-gradient(#35334b .9px,transparent 1px) 0 0/15px 15px}
+main{width:min(94%,650px);padding:clamp(10px,3vh,30px) 0}
+header,nav,h1,button,.arena,.mid{display:flex;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:clamp(1.05rem,3.5vw,1.35rem);letter-spacing:.1em;gap:12px}
+i{width:8px;height:8px;background:var(--mint);box-shadow:4px 4px #42796e}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;touch-action:manipulation}
+#clear{font-size:.8rem;color:#c8c5e0;border:1px solid #56516d;border-radius:8px;padding:6px 13px}
+#clear:hover{color:var(--white)}
+.arena{position:relative;isolation:isolate;margin-top:14px;overflow:hidden;border:2px solid #555277;border-radius:18px;box-shadow:0 5px #0a0914;background:linear-gradient(108deg,#203843 0%,#20283b 49.7%,#432837 50%,#342839 100%);padding:clamp(14px,3vh,28px) 0}
+.arena:before{position:absolute;inset:0;content:"";z-index:-1;background:repeating-linear-gradient(transparent 0 3px,#10092120 3px 4px)}
+.player,.cpu{width:40%;text-align:center;color:var(--mint);font-size:.85rem;letter-spacing:.12em}
+.cpu{color:var(--pink)}
+b,strong,kbd,small{font-family:ui-monospace,Menlo,Consolas,monospace}
+b{display:block;font-size:clamp(2rem,6vw,3rem);line-height:1.1;letter-spacing:.03em}
+.hand{width:min(72%,150px,26vh);margin:8px auto 0;filter:drop-shadow(0 7px 0 #0b09195c)}
+#right svg{transform:scaleX(-1)}
+svg{display:block;width:100%;height:auto}
+.mid{flex-direction:column;position:absolute;left:50%;transform:translateX(-50%);gap:8px;white-space:nowrap;font-size:clamp(.75rem,2.8vw,.95rem)}
+.mid strong{font-size:clamp(1.7rem,6vw,3.4rem);font-style:italic;letter-spacing:-.12em;padding-right:.16em;text-shadow:3px 3px #ac5166}
+.mid span{font-size:.8rem;color:#e1ddee}
+#message{text-align:center;font-size:clamp(.9rem,3vw,1.1rem);margin:clamp(14px,3vh,30px) 0}
+nav{gap:clamp(7px,1.6vw,14px)}
+nav button{flex:1;position:relative;justify-content:center;gap:10px;background:#302e48;border:2px solid #575370;border-radius:13px;padding:10px 0;box-shadow:0 5px #12101e;min-height:60px}
+nav button span{width:clamp(30px,6vw,42px);color:#ffdb8b}
+kbd{font-size:11px;color:#c9c1e6;background:#1d1b2e;padding:1px 5px;border-radius:4px}
+button:focus-visible{outline:3px solid #ffe784;outline-offset:3px}
+nav button:hover,nav button.picked{border-color:var(--mint);background:#284044}
+nav button:active{transform:translateY(4px);box-shadow:none}
+@media(max-width:490px){kbd{display:none}nav button{flex-direction:column;gap:4px;font-size:.9rem}}
+@media(prefers-reduced-motion:no-preference){.hit{animation:hit .24s ease-out}@keyframes hit{from{transform:scale(.7) rotate(-12deg)}to{transform:scale(1)}}}
+@media(max-height:450px){
+ main{padding:6px 0}
+ .arena{margin-top:7px;padding:6px 0}
+ .hand{width:min(19vh,72%);margin-top:2px}
+ b{font-size:1.45rem}
+ #message{margin:7px 0;font-size:.9rem}
+ nav button{padding:5px 0;min-height:42px}
+ nav button span{width:28px}
+}

@@ -11,3 +11,8 @@ __pycache__/
 
 # Local source renders for optimized README assets
 /generated_images/
+
+# Local desktop packages
+/build/
+/dist/
+/.venv-desktop/

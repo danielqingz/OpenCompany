@@ -1,0 +1,33 @@
+name: Desktop builds
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: macOS
+          - os: windows-latest
+            platform: Windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r desktop/requirements.txt
+      - run: python desktop/build.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenCompany-${{ matrix.platform }}
+          path: dist/OpenCompany-${{ matrix.platform }}.zip
+          if-no-files-found: error

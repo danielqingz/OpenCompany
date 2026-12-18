@@ -1,14 +1,19 @@
 """Local, single-operator HTTP server. Run: python3 -m opencompany"""
+import errno
 import json
+import re
+from contextlib import contextmanager, closing
+from http.client import HTTPConnection, HTTPException
 import os
 import sys
 import webbrowser
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from .delivery import project_zip
 from .provider import catalog
 from .runtime import Company
 
-#############
+
 if os.name == "nt":
     import msvcrt # Supports Win
 else:
@@ -23,7 +28,28 @@ FILES = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
          "/flow.js": ("flow.js", "application/javascript")}
 
 
+def local_models():
+    """Probe only the local Ollama listener. Never forward credentials or follow redirects."""
+    try:
+        with closing(HTTPConnection("127.0.0.1", 11434, timeout=0.7)) as conn:
+            conn.request("GET", "/api/tags")
+            response = conn.getresponse()
+            if response.status != 200:
+                return []
+            models = json.loads(response.read(262144))["models"]
+            return [m["name"] for m in models[:64] if isinstance(m, dict)
+                    and isinstance(m.get("name"), str)
+                    and re.fullmatch(r"[A-Za-z0-9._:/@-]{1,120}", m["name"])
+                    and not m["name"].endswith("-cloud") and ":cloud" not in m["name"]]
+    except (OSError, HTTPException, ValueError, TypeError, KeyError):
+        return []
+
+
 class Handler(BaseHTTPRequestHandler):
+    @property
+    def host(self):
+        return getattr(self.server, "local_host", HOST)
+
     def log_request(self, code="-", size="-"):
         # The page polls every couple of seconds. Print only actions and failures.
         if self.command != "GET" or str(code) >= "400":
@@ -34,21 +60,38 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type",mime+"; charset=utf-8")
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Frame-Options","DENY")
+        self.send_header("Content-Security-Policy", "frame-src 'self'; object-src 'none'; base-uri 'none'")
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","no-referrer")
         self.end_headers()
         self.wfile.write(data.encode())
 
     def do_GET(self):
-        if self.headers.get("Host") != HOST:
+        if self.headers.get("Host") != self.host:
             return self.reply(404, "{}")
         name = self.path.split("?", 1)[0]
         if name == "/api/company":
             return self.reply(200, json.dumps(self.server.company.snapshot()))
         if name == "/api/rules":
             return self.reply(200, json.dumps(self.server.company.rules_view()))
+        if name == "/api/company/local-models":
+            return self.reply(200, json.dumps(local_models()))
         if name == "/api/platforms":
             return self.reply(200, json.dumps(catalog()))
+        bundle = re.fullmatch(r"/api/project/([0-9a-f]{32})/([A-Za-z0-9_-]+)\.zip", name)
+        if bundle:
+            state = self.server.company.history(bundle[1])
+            doc = next((d for d in (state or {}).get("artifacts", []) if d["task"] == bundle[2]), None)
+            if not doc or not doc.get("files"):
+                return self.reply(404, "{}")
+            body = project_zip(doc["files"])
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f'attachment; filename="OpenCompany-v{doc["version"]}.zip"')
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return self.wfile.write(body)
         if name == "/api/history":
             return self.reply(200, json.dumps(self.server.company.history()))
         if name.startswith("/api/history/") and name.split("/")[-1]:
@@ -60,21 +103,21 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, (ROOT / "web" / filename).read_text(encoding="utf8"), mime)
 
     def do_POST(self):
-        if (self.headers.get("Host") != HOST or self.headers.get("Origin") != "http://"+HOST
+        if (self.headers.get("Host") != self.host or self.headers.get("Origin") != "http://"+self.host
                 or self.headers.get("Content-Type") != "application/json"):
             return self.reply(403,'{"error":"只接受本机同源请求"}')
         custom = {"base_url", "model", "input_price", "output_price"}
-        routes = {"/api/company/start": ("start", {"budget"}, {"goal", "mission", "materials", "tools", "effort", "key", "staffing", "platform", "office", "connections", "team_size", "confirm_team", "company_name"} | custom),
+        routes = {"/api/company/start": ("start", {"budget"}, {"goal", "mission", "delivery", "materials", "tools", "effort", "key", "staffing", "platform", "office", "connections", "team_size", "confirm_team", "company_name"} | custom),
                   "/api/company/materials": ("materials", {"uploads"}, set()),
                   "/api/company/goals": ("goals", set(), {"mission", "goal", "backlog"}),
-                  "/api/company/next": ("advance", set(), {"goal", "budget"}),
+                  "/api/company/next": ("advance", set(), {"goal", "budget", "delivery"}),
                   "/api/rules": ("rules", set(), {"rules", "reset"}),
                   "/api/company/rename": ("rename", {"run_id", "company_name"}, set()),
                   "/api/company/connect": ("connect", {"platform"}, {"key"} | custom),
                   "/api/company/staff": ("staff", {"action"}, {"id_", "name", "department", "tier",
                                                                "provider", "instruction"}),
                   "/api/company/control": ("control", {"action"}, {"key", "keys"}),
-                  "/api/company/decision": ("decide", {"id_", "approve"}, {"comment", "custom"})}
+                  "/api/company/decision": ("decide", {"id_", "approve"}, {"comment", "custom", "preview"})}
         if self.path not in routes:
             return self.reply(404, "{}")
         try:
@@ -102,9 +145,10 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(200, '{"ok":true}')
 
 
-def main():
-    # Prevent two schedulers writing the same database.
-    db = os.environ.get("COMPANY_DB", str(ROOT.parent / "company.sqlite3"))
+@contextmanager
+def local_server(db, port=8741):
+    # Keep the lock until the owning window or CLI exits.
+    db = str(db)
     with os.fdopen(os.open(db+".lock", os.O_CREAT | os.O_RDWR, 0o600), "a") as lock:
         try:
             if os.name == "nt":
@@ -120,12 +164,19 @@ def main():
             if os.name == "nt" and exc.errno == errno.EACCES:
                 raise SystemExit("Another OpenCompany server is using this database")
             raise
-        with ThreadingHTTPServer(("127.0.0.1", 8741), Handler) as server:
+        with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+            server.local_host = "127.0.0.1:" + str(server.server_port)
             server.company = Company(db)
-            print("OpenCompany • http://"+HOST, flush=True)
-            if "--open" in sys.argv:
-                webbrowser.open("http://" + HOST + "/")
-            try:
-                server.serve_forever()
-            except KeyboardInterrupt:
-                print("OpenCompany 已停止。")
+            yield server
+
+
+def main():
+    db = os.environ.get("COMPANY_DB", str(ROOT.parent / "company.sqlite3"))
+    with local_server(db) as server:
+        print("OpenCompany  http://" + server.local_host, flush=True)
+        if "--open" in sys.argv:
+            webbrowser.open("http://" + server.local_host + "/")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("OpenCompany 已停止。")

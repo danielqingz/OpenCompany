@@ -54,14 +54,14 @@ class BackOffice:
     def outlook(self, extra=0):
         tasks = self.state["tasks"]
         people = {a["id"]: a for a in self.state["agents"]}
-        ahead = sum(reserve_for(self.tier(people[t["agent"]])) for t in tasks
+        ahead = sum(reserve_for(self.task_tier(t, people[t["agent"]])) for t in tasks
                     if t["status"] in ("queued", "waiting"))
         if not any(t["review"] and self.find(t["deps"][0]).get("final") for t in tasks):
             final = next((t for t in tasks if t.get("final")), None)
             reviewer = next((t["agent"] for t in tasks if t["review"] and final
                              and t["agent"] != final["agent"]), "coo")
             ahead += reserve_for(self.tier(people[reviewer]))
-            if "legal" in people:
+            if "legal" in people and self.effort()["legal"]:
                 ahead += reserve_for(self.tier(people["legal"]))
         return int((ahead + extra) * self.ratio())
 

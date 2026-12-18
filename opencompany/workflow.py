@@ -7,7 +7,7 @@ DEPARTMENTS = ("product", "engineering", "design", "qa", "data", "legal",
                "finance", "marketing", "hr", "ops")
 DECISIONS = ("direction", "design", "hire", "budget", "publish", "external_spend")
 MAX_TASKS = 60
-# How much process a company puts around the work. Chosen once per company, like a model's effort.
+# Resolved limits for this milestone.
 EFFORT = {"instant": dict(tasks=5, rework=0, legal=False, delegate=False),
           "medium": dict(tasks=9, rework=1, legal=True, delegate=True),
           "high": dict(tasks=14, rework=2, legal=True, delegate=True)}
@@ -29,7 +29,9 @@ PLAN = """You are the founding COO. For the user's goal return
 {"agents":[{"id":"short_id","name":"short role name","department":"product|engineering|design|qa|data|legal|finance|marketing|hr|ops","tier":"standard|senior","model":"an id from models"}],
 "tasks":[{"id":"short_id","title":"brief title","agent":"short_id","instruction":"concrete internal deliverable","deps":["only earlier task IDs"],"review":false}]}.
 When worker_count is given return EXACTLY worker_count agents. The COO and legal already have
-their own seats and must never appear in agents. Otherwise use 2–7 workers.
+their own seats and must never appear in agents. Otherwise use 2 to max_workers (default 7) workers.
+Start with two. Add a role only for a distinct deliverable that requires another specialty.
+Task and worker limits are ceilings, never targets. Avoid separate planning or status reports.
 Choose roles and the number per department for THIS brief. Use at most max_tasks tasks.
 When models is given it lists every model the CEO connected, with its price per million tokens.
 Give each worker the one that fits the difficulty of their tasks. Without models omit model. Launch independent departments together (deps=[]). Prefer two or three parallel
@@ -124,6 +126,35 @@ def task(id_, title, owner, instruction, deps, review=False, round_=0, gate=None
     return dict(id=ident(id_), title=label(title, 120), agent=ident(owner),
                 instruction=label(instruction, 3000), deps=list(deps),
                 review=review, revision=round_, gate=gate, status="waiting" if gate else "queued")
+
+
+def short_copy(goal):
+    """Only route a narrow, self-contained writing request directly. Length alone says little."""
+    if len(goal) > 240 or re.search(r"[\n;；、]|https?://|\d{4,}|[两二三四五六七八九十多2-9](?:条|篇|份|版|个|种)", goal):
+        return False
+    if re.search(r"并|以及|同时|和|再写|调研|研究|分析|方案|策略|规划|报告|比较|对比|引用|核实|最新|"
+                 r"代码|编程|测试|开发|设计|部署|执行|合同|法[务律]|隐私|合规|医|药|投资|财务|预算|支付|"
+                 r"发布|投放|发送|上传|附件|文件|长文|论文|小说|章节|教程|万字|千字|[5-9]00\s*(?:字|words)|"
+                 r"\b(and|also|then|research|analy\w*|plan|strategy|report|compare|cit\w*|verify|latest|"
+                 r"code|test|implement|deploy|design|contract|legal|medical|financial|privacy|budget|"
+                 r"publish|send|upload|file|chapter|essay|article|novel|versions|posts|tweets|emails|headlines|taglines|captions|titles)\b", goal, re.I):
+        return False
+    return bool(re.search(
+        r"翻译|译成|润色|改写|精简|缩写|校对|纠错|"
+        r"(?:写|拟|起|生成|想).{0,36}(?:一句|一条|一封|一段文案|标题|短文案|标语|口号|推文|短信|邮件|简介|短帖)|"
+        r"\b(?:translate|rewrite|rephrase|proofread|shorten|polish)\b|"
+        r"\b(?:write|draft|suggest)\b.{0,60}\b(?:tweet|post|email|headline|tagline|caption|title|sentence)\b",
+        goal, re.I))
+
+
+def direct_plan(value, conn):
+    people = [dict(agent(id_, value[id_], dept, "standard", conn), chosen=True)
+              for id_, dept in (("writer", "marketing"), ("checker", "qa"))]
+    draft = dict(task("deliver", "直接交稿", "writer", label(value["instruction"], 300), ["plan"]),
+                 final=True, direct=True)
+    check = dict(task("check", "核对最终稿", "checker", "核对原意、事实和格式，只指出具体错误。",
+                      ["deliver"], review=True), direct=True)
+    return people, [draft, check]
 
 
 def parse_plan(value, staffing="auto", conn=None, worker_count=None, pool=(), max_tasks=14):

@@ -23,13 +23,23 @@ const ctx=vm.createContext({
   setInterval(){},confirm:()=>true,
   fetch:async(url,opt)=>{
     if(opt.body)calls.push([url,JSON.parse(opt.body)]);
-    return {ok:true,json:async()=>url==='/api/platforms'?catalog:{run:null}};
+    return {ok:true,json:async()=>url==='/api/platforms'?catalog:url.endsWith('/local-models')?['local-small']:{run:null}};
   }
 });
 for(const f of ['flow','office','app'])vm.runInContext(fs.readFileSync('opencompany/web/'+f+'.js','utf8'),ctx);
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 (async()=>{
   await flush();
+  assert.equal(nodes.templates.children.length,6);
+  nodes.templates.children[0].onclick();
+  assert.match(nodes.goal.value,/手帐/);
+  assert.equal(calls.length,0);
+  nodes['local-model'].onclick();
+  assert.equal(nodes.api.children[0].children[2].value,'local-small');
+  assert.equal(nodes.api.children[0].children[3].hidden,true);
+  const first=nodes.api.children[0].children[0];
+  first.value='openai';
+  first.onchange();
   nodes['company-name'].value=' 云笺 ';
   nodes.goal.value='小说工作室';
   nodes.staffing.value='7';
@@ -66,7 +76,14 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   await flush();
   assert.deepEqual(calls,[['/api/company/start',{company_name:'云笺',mission:'小说工作室',budget:'1',team_size:7,office:true,
     confirm_team:true,connections:[{platform:'openai',model:'large',key:'fake-key-one'},
-      {platform:'second',model:'writer',key:'fake-key-two'}],effort:'medium'}]]);
+      {platform:'second',model:'writer',key:'fake-key-two'}],effort:'auto'}]]);
   assert.equal(key.value+row[3].value,'');
+  nodes.staffing.value='';
+  key.value='fake-key-one';
+  row[3].value='fake-key-two';
+  await submit();
+  await flush();
+  assert.equal(calls[1][1].effort,'auto');
+  assert.equal('team_size' in calls[1][1],false);
   console.log('Launch: size, model prices, info, row validation, multi-key submission and clearing passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

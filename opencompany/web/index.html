@@ -39,21 +39,19 @@
     <div class="board">
       <div id="studio" class="scene"></div>
       <form id="start">
-        <div class="steps" role="tablist" aria-label="新建公司">
-          <button type="button" id="step-goal" role="tab"><b>1</b>目标</button>
-          <i aria-hidden="true"></i>
-          <button type="button" id="step-team" role="tab"><b>2</b>团队</button>
+        <label for="goal" class="goal-title">今天想让团队做什么？</label>
+        <textarea id="goal" rows="3" placeholder="为我的手帐 App 招募第一批体验用户，写一条小红书招募帖。" required maxlength="4000"></textarea>
+        <div id="templates" aria-label="目标模板"></div>
+        <div class="models">
+          <div id="api"></div>
+          <div class="model-actions">
+            <button type="button" id="add-api">＋ 添加模型</button>
+            <button type="button" id="local-model" hidden>使用本机模型</button>
+          </div>
+          <datalist id="local-list"></datalist>
         </div>
-        <div id="goal-step">
-          <input id="company-name" aria-label="公司名称" placeholder="公司名称" maxlength="48" autocomplete="off">
-          <label class="field">长期目标
-            <textarea id="goal" rows="3" placeholder="这家公司最终要做成什么" required maxlength="4000"></textarea>
-          </label>
-          <label class="field">第一个里程碑<small>可不填</small>
-            <input id="milestone" placeholder="现在先做哪一步" maxlength="4000" autocomplete="off">
-          </label>
           <details id="handover" class="card">
-            <summary>接手已有的产品<small>可选　团队先读一遍资料再开工</small></summary>
+            <summary>添加资料</summary>
             <div class="card-body">
               <label class="field">GitHub 公开仓库
                 <input id="repo" placeholder="https://github.com/owner/repo" maxlength="300" autocomplete="off">
@@ -70,24 +68,32 @@
               </label>
             </div>
           </details>
-        </div>
-        <details id="setup">
-          <summary>团队设置</summary>
-          <div id="team-step">
+        <details id="setup" class="card">
+          <summary>公司与团队设置</summary>
+          <div class="card-body">
+          <label class="field">公司名称
+            <input id="company-name" placeholder="OpenCompany" maxlength="48" autocomplete="off">
+          </label>
+          <label class="field">交付类型
+            <select id="delivery"><option value="auto">自动</option><option value="web">离线 Web 应用</option><option value="document">文档</option></select>
+          </label>
+          <label class="field">第一个里程碑<small>可不填</small>
+            <input id="milestone" placeholder="现在先做哪一步" maxlength="4000" autocomplete="off">
+          </label>
           <div class="fields">
-            <label class="field">人数<select id="staffing" aria-describedby="team-hint"><option value="4">4 人</option><option value="5">5 人</option><option value="6" selected>6 人</option><option value="7">7 人</option><option value="8">8 人</option><option value="9">9 人</option></select></label>
+            <label class="field">人数<select id="staffing" aria-describedby="team-hint"><option value="" selected>自动</option><option value="4">4 人</option><option value="5">5 人</option><option value="6">6 人</option><option value="7">7 人</option><option value="8">8 人</option><option value="9">9 人</option></select></label>
             <label class="field">薪资预算 ($)<input id="budget" type="text" inputmode="decimal" value="0.25" required></label>
           </div>
           <p class="hint" id="team-hint"></p>
           <div class="field">
             <label for="effort">工作强度</label>
-            <input id="effort" type="range" min="0" max="2" step="1" value="1" aria-describedby="effort-hint">
-            <div class="stops" aria-hidden="true"><span>Instant</span><span>Medium</span><span>High</span></div>
+            <select id="effort" aria-describedby="effort-hint">
+              <option value="auto" selected>自动</option>
+              <option value="instant">快速</option>
+              <option value="medium">标准</option>
+              <option value="high">深入</option>
+            </select>
             <p class="hint" id="effort-hint"></p>
-          </div>
-          <div class="field">模型<small>第一行负责分工，并按任务难度给其他成员选模型</small>
-            <div id="api"></div>
-            <button type="button" id="add-api">＋ 添加模型</button>
           </div>
           <label class="check card"><input type="checkbox" id="tools">
             <span>联网与沙箱<small>成员可以联网查资料、在平台沙箱里运行代码。仅 OpenAI 和 Anthropic，薪资明显更高。</small></span>
@@ -95,8 +101,8 @@
           </div>
         </details>
         <div class="launch-actions">
-          <button type="button" id="back-step" hidden>上一步</button>
-          <button id="start-button" type="submit" class="primary">下一步</button>
+          <span class="muted" id="budget-summary"></span>
+          <button id="start-button" type="submit" class="primary">生成分工</button>
         </div>
       </form>
     </div>

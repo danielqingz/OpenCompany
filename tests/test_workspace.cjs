@@ -56,8 +56,8 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(el('launch').hidden,false);
   assert.match(el('studio').innerHTML,/<svg/);
   el('start').onsubmit({preventDefault(){}});
-  assert.equal(el('setup').open,true);
-  assert.equal(step,0,'first click cannot submit a paid run');
+  assert.ok(!el('setup').open);
+  assert.equal(step,0,'an empty goal cannot submit a paid run');
   assert.equal(nodes.sample,undefined);
   step=1; // An existing project can still be loaded.
   await ctx.refresh();
