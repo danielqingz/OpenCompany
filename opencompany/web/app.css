@@ -22,25 +22,51 @@ summary::-webkit-details-marker{display:none}
 details[open]>summary{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='17' height='17' viewBox='0 0 20 20'%3E%3Cpath d='M5 12l5-5 5 5' fill='none' stroke='%23969dab' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E")}
 #launch{max-width:51rem;margin:clamp(1.1rem,8vh,6rem) auto 0}
 #studio{background:#202231;border-bottom:1px solid var(--line)}
-#company-name,#goal{margin:0;background:transparent;border:0;border-radius:0;padding:.1rem;outline-offset:.4rem}
-#company-name{font-size:clamp(1.25rem,2.4vw,1.55rem);font-weight:650;letter-spacing:-.025em}
-#company-name::placeholder{color:#b6bac5}
-#goal{margin-top:.7rem;font-size:1.04rem;line-height:1.6;min-height:5rem}
-#company-name:focus-visible,#goal:focus-visible{outline:0}
-#company-name:focus-visible,#goal:focus-visible{box-shadow:0 1px var(--teal)}
-#setup>summary{font-weight:500;color:var(--muted)}
-#setup>summary:hover,#setup[open]>summary{color:var(--ink)}
-#start{padding:clamp(1.1rem,3.3vw,2rem)}
-#setup{margin-top:1rem;border-top:1px solid var(--line);padding-top:1rem}
-#setup .fields{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
-.hint{margin:.75rem 0 0}
-.launch-actions{justify-content:flex-end;margin-top:1.2rem;flex-wrap:wrap}
-#start-button{min-width:7rem}
+/* New company: two steps, one kind of field, optional parts in cards. */
+#start{padding:clamp(1.1rem,3.3vw,2rem);display:grid;gap:1.15rem}
+.steps{display:flex;align-items:center;gap:.7rem}
+.steps button{display:flex;align-items:center;gap:.5rem;padding:.2rem .1rem;border:0;background:none;color:var(--muted);font-size:.875rem;font-weight:500}
+.steps button:hover{background:none;color:var(--ink)}
+.steps b{display:grid;place-items:center;width:1.4rem;height:1.4rem;border-radius:50%;border:1px solid var(--border);font-size:.75rem;font-weight:600}
+.steps i{flex:0 0 2.2rem;height:1px;background:var(--border)}
+#start:not(:has(#setup[open])) #step-goal,#start:has(#setup[open]) #step-team{color:var(--ink);font-weight:600}
+#start:not(:has(#setup[open])) #step-goal b,#start:has(#setup[open]) #step-team b{background:var(--ink);border-color:var(--ink);color:#121318}
+#goal-step,#team-step{display:grid;gap:1.15rem}
+#start:has(#setup[open]) #goal-step{display:none}
+#setup>summary{display:none}
+#setup:not([open]){display:none}
+#company-name{margin:0;background:transparent;border:0;border-radius:0;padding:.1rem 0 .55rem;border-bottom:1px solid var(--line);font-size:clamp(1.3rem,2.4vw,1.6rem);font-weight:650;letter-spacing:-.025em}
+#company-name::placeholder{color:#7d8494}
+#company-name:focus-visible{outline:0;border-bottom-color:var(--teal)}
+.field{display:block;font-size:.8125rem;font-weight:600;color:var(--muted);margin:0}
+.field small,.card small{font-weight:400;font-size:.8125rem;color:#7d8494;margin-left:.6rem}
+.field :is(input,select,textarea){margin-top:.45rem;font-size:.9375rem;color:var(--ink)}
+.field label{font-size:inherit;color:inherit}
+#start .fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;margin:0}
+#start .hint{margin:-.55rem 0 0;font-size:.8125rem}
+.card{border:1px solid var(--line);border-radius:.6rem;background:var(--field)}
+.card>summary{padding:.8rem 2.6rem .8rem 1rem;background-position:right .9rem center;font-weight:600}
+.card[open]>summary{border-bottom:1px solid var(--line)}
+.card-body{display:grid;gap:1rem;padding:1rem}
+.card :is(input,textarea){background:var(--paper)}
+.pick{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-top:.45rem;padding:.75rem;border:1px dashed var(--border);border-radius:.5rem}
+.pick.over{border-color:var(--teal);background:var(--mint)}
+#picked{color:#7d8494;font-size:.8125rem;font-weight:400}
+label.file{cursor:pointer;border:1px solid var(--border);border-radius:.46rem;background:var(--raised);padding:.4rem .8rem;font-size:.875rem;font-weight:500;color:var(--ink)}
+label.file:hover{border-color:#535866;background:#2c3039}
+#effort{display:block;width:100%;margin:.6rem 0 0;padding:0;border:0;background:none;accent-color:var(--teal)}
+.stops{display:flex;justify-content:space-between;font-size:.8rem;font-weight:400;color:var(--muted);margin-top:.2rem}
+#start #effort-hint{margin:.4rem 0 0}
+#api{margin-top:.45rem}
+#add-api{margin-top:.5rem;border:0;background:none;color:var(--teal);padding:.2rem 0;font-size:.875rem;font-weight:500}
+#add-api:hover{background:none;text-decoration:underline}
+label.check.card{display:flex;gap:.75rem;align-items:flex-start;padding:.85rem 1rem;margin:0;cursor:pointer;font-weight:600;font-size:.9375rem}
+label.check input{width:auto;margin:.2rem 0 0;flex:none;accent-color:var(--teal)}
+label.check small{display:block;margin:.2rem 0 0}
+.launch-actions{justify-content:flex-end;margin:0;flex-wrap:wrap;padding-top:1.15rem;border-top:1px solid var(--line)}
+#back-step{margin-right:auto;background:transparent;border-color:var(--line);color:var(--muted)}
+#start-button{min-width:7.5rem}
 #start-button:after{content:"→";padding-left:.6rem}
-#start:not(:has(#setup[open])){display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:1rem}
-#start:not(:has(#setup[open])) :is(#company-name,#goal,#milestone,#handover){grid-column:1/-1}
-#start:not(:has(#setup[open])) #setup{border:0;padding:0}
-#setup[open]+.launch-actions{margin-top:1rem}
 .rename{display:flex;gap:.55rem;align-items:center}
 .rename button{flex:none}
 .rename input{margin:0}
@@ -168,21 +194,6 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--field);padding:1
 #goals li{margin-top:.4rem}
 #goals li textarea{display:inline-block;width:calc(100% - 4rem);margin-top:0;vertical-align:middle}
 #goals .actions input{width:6rem}
-#milestone{display:block;width:100%;margin-top:.6rem}
-#handover{margin-top:.8rem}
-#handover>summary{font-weight:500;color:var(--muted);cursor:pointer}
-#handover>summary:hover,#handover[open]>summary{color:var(--ink)}
-#handover textarea,#repo{display:block;width:100%;margin-top:.6rem}
-#effort{display:block;width:100%;margin:.5rem 0 0;padding:0;accent-color:var(--teal)}
-.stops{display:flex;justify-content:space-between;font-size:.8rem;color:var(--muted)}
-.stops span:nth-child(2){transform:translateX(-10%)}
-label[for=effort]{display:block;margin-top:1rem}
-label.check{display:flex;gap:.5rem;align-items:center;margin-top:.8rem;font-weight:400}
-label.check input{width:auto;margin:0}
-.pick{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-top:.6rem}
-#picked{color:var(--muted);font-size:.875rem}
-label.file{cursor:pointer;border:1px solid var(--line);border-radius:.5rem;padding:.4rem .8rem;font-size:.875rem}
-label.file:hover{background:var(--raised)}
 #goals details{margin-top:.8rem}
 #goals details p{white-space:pre-wrap}
 #rule-fields details{border-top:1px solid var(--line);padding:.7rem 0}

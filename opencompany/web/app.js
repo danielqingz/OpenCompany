@@ -672,6 +672,17 @@ $('effort').oninput=()=>{$('effort-hint').textContent=effort()[1];};
 $('effort').oninput();
 $('setup').ontoggle=()=>{
   $('start-button').textContent=$('setup').open?'生成分工':'下一步';
+  $('back-step').hidden=!$('setup').open;
+};
+$('back-step').onclick=$('step-goal').onclick=()=>{$('setup').open=false;$('setup').ontoggle();};
+$('step-team').onclick=()=>{$('setup').open=true;$('setup').ontoggle();};
+// Files can also be dropped onto the dashed box.
+$('dropzone').ondragover=e=>{e.preventDefault();$('dropzone').className='pick over';};
+$('dropzone').ondragleave=()=>{$('dropzone').className='pick';};
+$('dropzone').ondrop=e=>{
+  e.preventDefault();
+  $('dropzone').className='pick';
+  pick([...e.dataTransfer.files]);
 };
 $('start').onsubmit=async e=>{
   e.preventDefault();
@@ -699,7 +710,7 @@ $('start').onsubmit=async e=>{
   if(materials.length)fields.materials=materials;
   if($('tools').checked)fields.tools=true;
   fields.effort=effort()[0];
-  action('/start',fields,()=>{clearKeys();handover=choose([]);$('picked').replaceChildren();$('notes').value=$('repo').value='';});
+  action('/start',fields,()=>{clearKeys();handover=choose([]);$('picked').replaceChildren(IDLE);$('notes').value=$('repo').value='';});
 };
 $('hire').onsubmit=e=>{
   e.preventDefault();
@@ -777,9 +788,13 @@ async function encode({name,file}) {
 }
 const describe=p=>p.kept.length+' 个文件  '+Math.ceil(p.bytes/1024)+' KB'+(p.skipped?'  跳过 '+p.skipped+' 个':'');
 let handover={kept:[],skipped:0,bytes:0};
+const IDLE='也可以把文件拖到这里';
+function pick(files) {
+  handover=choose([...handover.kept.map(k=>k.file),...files]);
+  $('picked').replaceChildren(describe(handover)+'　',button('清空',()=>{handover=choose([]);$('picked').replaceChildren(IDLE);},'quiet'));
+}
 for(const id of ['files','folder'])$(id).onchange=e=>{
-  handover=choose([...handover.kept.map(k=>k.file),...e.target.files]);
-  $('picked').replaceChildren(describe(handover)+'　',button('清空',()=>{handover=choose([]);$('picked').replaceChildren();},'quiet'));
+  pick([...e.target.files]);
   e.target.value='';
 };
 async function handoverUploads() {

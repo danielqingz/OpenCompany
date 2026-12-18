@@ -39,36 +39,63 @@
     <div class="board">
       <div id="studio" class="scene"></div>
       <form id="start">
-        <input id="company-name" aria-label="公司名称" placeholder="公司名称" maxlength="48" autocomplete="off">
-        <textarea id="goal" aria-label="长期目标" rows="3" placeholder="公司的长期目标" required maxlength="4000"></textarea>
-        <input id="milestone" aria-label="第一个里程碑" placeholder="第一个里程碑（可不填）" maxlength="4000" autocomplete="off">
-        <details id="handover">
-          <summary>接手已有的产品</summary>
-          <textarea id="notes" rows="3" aria-label="补充说明" placeholder="粘贴已有的说明、报告或笔记" maxlength="200000"></textarea>
-          <input id="repo" aria-label="GitHub 公开仓库地址" placeholder="https://github.com/owner/repo" maxlength="300" autocomplete="off">
-          <div class="pick">
-            <label class="file">＋ 文件或 zip<input id="files" type="file" multiple hidden></label>
-            <label class="file">＋ 文件夹<input id="folder" type="file" webkitdirectory hidden></label>
-            <span id="picked"></span>
-          </div>
-        </details>
+        <div class="steps" role="tablist" aria-label="新建公司">
+          <button type="button" id="step-goal" role="tab"><b>1</b>目标</button>
+          <i aria-hidden="true"></i>
+          <button type="button" id="step-team" role="tab"><b>2</b>团队</button>
+        </div>
+        <div id="goal-step">
+          <input id="company-name" aria-label="公司名称" placeholder="公司名称" maxlength="48" autocomplete="off">
+          <label class="field">长期目标
+            <textarea id="goal" rows="3" placeholder="这家公司最终要做成什么" required maxlength="4000"></textarea>
+          </label>
+          <label class="field">第一个里程碑<small>可不填</small>
+            <input id="milestone" placeholder="现在先做哪一步" maxlength="4000" autocomplete="off">
+          </label>
+          <details id="handover" class="card">
+            <summary>接手已有的产品<small>可选　团队先读一遍资料再开工</small></summary>
+            <div class="card-body">
+              <label class="field">GitHub 公开仓库
+                <input id="repo" placeholder="https://github.com/owner/repo" maxlength="300" autocomplete="off">
+              </label>
+              <div class="field">文件
+                <div id="dropzone" class="pick">
+                  <label class="file">选择文件或 zip<input id="files" type="file" multiple hidden></label>
+                  <label class="file">选择文件夹<input id="folder" type="file" webkitdirectory hidden></label>
+                  <span id="picked">也可以把文件拖到这里</span>
+                </div>
+              </div>
+              <label class="field">补充说明
+                <textarea id="notes" rows="3" placeholder="粘贴已有的说明、报告或笔记" maxlength="200000"></textarea>
+              </label>
+            </div>
+          </details>
+        </div>
         <details id="setup">
           <summary>团队设置</summary>
+          <div id="team-step">
           <div class="fields">
-            <label>初始人数<select id="staffing" aria-describedby="team-hint"><option value="4">4 人</option><option value="5">5 人</option><option value="6" selected>6 人</option><option value="7">7 人</option><option value="8">8 人</option><option value="9">9 人</option></select></label>
-            <label>薪资预算 ($)<input id="budget" type="text" inputmode="decimal" value="0.25" required></label>
+            <label class="field">人数<select id="staffing" aria-describedby="team-hint"><option value="4">4 人</option><option value="5">5 人</option><option value="6" selected>6 人</option><option value="7">7 人</option><option value="8">8 人</option><option value="9">9 人</option></select></label>
+            <label class="field">薪资预算 ($)<input id="budget" type="text" inputmode="decimal" value="0.25" required></label>
           </div>
           <p class="hint" id="team-hint"></p>
-          <label for="effort">工作强度</label>
-          <input id="effort" type="range" min="0" max="2" step="1" value="1" aria-describedby="effort-hint">
-          <div class="stops" aria-hidden="true"><span>Instant</span><span>Medium</span><span>High</span></div>
-          <p class="hint" id="effort-hint"></p>
-          <div id="api"></div>
-          <button type="button" id="add-api">＋ 添加模型</button>
-          <label class="check"><input type="checkbox" id="tools"> 允许联网查资料、在平台沙箱里运行代码</label>
-          <p class="hint">仅 OpenAI 和 Anthropic 的成员可用，在平台一侧执行，薪资明显更高。</p>
+          <div class="field">
+            <label for="effort">工作强度</label>
+            <input id="effort" type="range" min="0" max="2" step="1" value="1" aria-describedby="effort-hint">
+            <div class="stops" aria-hidden="true"><span>Instant</span><span>Medium</span><span>High</span></div>
+            <p class="hint" id="effort-hint"></p>
+          </div>
+          <div class="field">模型<small>第一行负责分工，并按任务难度给其他成员选模型</small>
+            <div id="api"></div>
+            <button type="button" id="add-api">＋ 添加模型</button>
+          </div>
+          <label class="check card"><input type="checkbox" id="tools">
+            <span>联网与沙箱<small>成员可以联网查资料、在平台沙箱里运行代码。仅 OpenAI 和 Anthropic，薪资明显更高。</small></span>
+          </label>
+          </div>
         </details>
         <div class="launch-actions">
+          <button type="button" id="back-step" hidden>上一步</button>
           <button id="start-button" type="submit" class="primary">下一步</button>
         </div>
       </form>
