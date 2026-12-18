@@ -81,7 +81,7 @@ They handle the routine themselves: estimating pay, approving hires, checking pr
 
 ### Review and Rework
 
-Every deliverable gets a reviewer. If two rounds don't settle it, the draft comes to you with the reviewer's objections attached.
+Every deliverable gets a reviewer. If rework doesn't settle it, the draft comes to you with the reviewer's objections attached.
 
 </td>
 <td width="50%" valign="top">
@@ -92,9 +92,26 @@ Switch it on and agents can search the web and run code in the model provider's 
 
 </td>
 </tr>
+<tr>
+<td width="50%" valign="top">
+
+### Apps You Can Try
+
+For a build goal the team delivers HTML, CSS, and JavaScript source. Play it in an isolated preview before you sign off, send it back with the code attached, or download the ZIP.
+
+</td>
+<td width="50%" valign="top">
+
+### Right-Sized Effort
+
+A one-line slogan is not treated like a big project. Team size and effort are automatic by default, or pick Instant, Medium, or High yourself.
+
+</td>
+</tr>
 </table>
 
 <p align="center">
+  <img src="assets/readme/launch.png" alt="New company: write a goal or pick a template, choose a model, generate the plan" width="49%" />
   <img src="assets/readme/rules.png" alt="Company rules: one charter and five editable procedures" width="49%" />
 </p>
 
@@ -178,8 +195,8 @@ The example above calls for two deliverables. Try “Write a tagline for our boo
 
 Alpha. The interface is Chinese only for now.
 
-- A real model has produced a team plan. A full project through sign-off, the other providers, and web and sandbox have not been verified with real calls.
-- Text deliverables only. Approving a post or a purchase records the decision. Nothing is published or paid.
+- A real model has produced a team plan and completed some tasks. A full project through sign-off, app delivery, the other providers, and web and sandbox have not been verified with real calls.
+- Delivers documents and front-end web apps. No backend code is run and no native apps are packaged. Approving a post or a purchase records the decision. Nothing is published or paid.
 - No PDF or private repository import.
 
 What's next is in the [TODO](TODO.md) (Chinese).
