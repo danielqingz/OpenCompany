@@ -71,10 +71,18 @@ class GuardTest(unittest.TestCase):
 
     def test_an_unusable_reply_says_what_was_wrong(self):
         for n, (reply, wrong) in enumerate((({"verdict": "pass"}, "缺少 'artifact'"), ({"artifact": ""}, "无效文本"))):
-            replies = iter([(plan(), 400, 100), (reply, 100, 50)])
-            c = Company(Path(self.db).with_name(f"{n}.db"), lambda *_: (lambda *a: next(replies)), background=False)
+            seen = []
+            def call(tier, instructions, raw, reply=reply):
+                seen.append(json.loads(raw).get("format_error"))
+                return (plan(), 400, 100) if len(seen) == 1 else (reply, 100, 50)
+            c = Company(Path(self.db).with_name(f"{n}.db"), lambda *_: call, background=False)
             c.start(GOAL, TEST_KEY, "1")
             c.tick(); c.tick()
+            # The first bad reply is retried once, and the member is told what was wrong with it.
+            self.assertEqual((c.find("brief")["status"], c.state["events"][-1]["kind"]), ("queued", "retrying"))
+            c.tick()
+            self.assertEqual(seen, [None, None, wrong])
+            self.assertEqual(c.find("brief")["status"], "failed")
             self.assertIn("模型返回的内容不符合要求：" + wrong, c.state["events"][-1]["detail"])
 
     def test_long_handovers_are_shortened_and_follow_ups_do_not_chain(self):
@@ -104,6 +112,35 @@ class GuardTest(unittest.TestCase):
         titles = [t["title"] for t in c.state["tasks"]]
         self.assertTrue(any(x.startswith("再拆一层：活动定位") for x in titles))
         self.assertFalse(any(x.startswith("再拆一层：再拆一层") for x in titles))
+
+    def test_rate_limits_and_dropped_connections_are_retried_after_a_wait(self):
+        faults = iter([NoGeneration("平台拒绝了请求（429）：rate limited"), TimeoutError("dropped"), None])
+        def call(tier, instructions, raw):
+            fault = next(faults)
+            if fault:
+                raise fault
+            return plan(), 400, 100
+        c = Company(self.db, lambda *_: call, background=False)
+        c.start(GOAL, TEST_KEY, "1")
+        c.tick()
+        self.assertEqual((c.find("plan")["status"], c.state["events"][-1]["kind"]), ("queued", "retrying"))
+        self.assertIn("15 秒后自动再试", c.state["events"][-1]["detail"])
+        self.assertFalse(c.tick())                       # Not before its turn.
+        self.assertEqual(c.state["run"]["status"], "running")
+        c.find("plan")["wait_until"] = 0
+        c.tick()                                         # The connection drops: the reservation stays held.
+        self.assertEqual(c.state["ledger"][-1]["status"], "uncertain")
+        self.assertIn("30 秒后自动再试（第 2 次）", c.state["events"][-1]["detail"])
+        c.find("plan")["wait_until"] = 0
+        c.tick()
+        self.assertEqual(c.find("plan")["status"], "done")
+        self.assertEqual(c.state["run"]["held"], c.state["ledger"][1]["reservation"])
+        # A wrong key is not a passing problem and is never retried by itself.
+        self.reject = True
+        self.db = Path(self.db).with_name("wrong-key.db")
+        c2 = self.company()
+        c2.tick()
+        self.assertEqual(c2.find("plan")["status"], "failed")
 
     def test_a_call_that_never_returns_is_reported_then_released(self):
         c = self.company()

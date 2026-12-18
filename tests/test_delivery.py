@@ -206,6 +206,7 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(c.state["run"]["held"], 0)
         self.assertEqual(len(self.calls), 1)
         c = self.company(Mock(side_effect=TimeoutError))
+        c.NETWORK_RETRIES = 0  # This case is about what happens once automatic retries are used up.
         c.start(GOAL, TEST_KEY, "1")
         self.drain(c)
         held = c.state["run"]["held"]

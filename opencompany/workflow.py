@@ -22,7 +22,9 @@ summarises what the CEO handed over about the existing product. Do not reveal
 or request API keys or other credentials. Write in the user's language.
 When mission is present it is the company's long-term goal and goal is the current milestone:
 complete this milestone in service of the mission. earlier_milestones are finished. Build on them
-without redoing them. later_milestones are planned for later and out of scope now."""
+without redoing them. later_milestones are planned for later and out of scope now.
+When format_error is present, your previous reply to this task could not be used for that reason.
+Fix exactly that: reply with the JSON object alone, and shorter if it was cut off."""
 PLAN = """You are the founding COO. For the user's goal return
 {"agents":[{"id":"short_id","name":"short role name","department":"product|engineering|design|qa|data|legal|finance|marketing|hr|ops","tier":"standard|senior","model":"an id from models"}],
 "tasks":[{"id":"short_id","title":"brief title","agent":"short_id","instruction":"concrete internal deliverable","deps":["only earlier task IDs"],"review":false}]}.

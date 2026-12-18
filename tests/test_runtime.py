@@ -137,6 +137,7 @@ class RunTest(unittest.TestCase):
         def network(*_):
             raise TimeoutError
         c = self.company(network)
+        c.NETWORK_RETRIES = 0  # Automatic retries are covered in test_guard and test_stress.
         c.start(GOAL, TEST_KEY, "0.25")
         self.finish_available(c)
         s = c.snapshot()

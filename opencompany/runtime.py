@@ -1,6 +1,7 @@
 """Single-operator event-driven orchestration for persistent text work."""
 import copy
 import json
+import re
 import os
 import sqlite3
 import threading
@@ -35,6 +36,8 @@ class Company(BackOffice, Library):
     MAX_CONCURRENT = 3
     # A member who has heard nothing from the platform for this long is reported, then released.
     SLOW, STUCK, STUCK_WITH_TOOLS = 120, 300, 900
+    # Rate limits and dropped connections usually pass. Try again by itself, a little later each time.
+    NETWORK_RETRIES, RETRY_WAIT = 2, 15
 
     def __init__(self, db, provider=connect, *, background=True):
         self.db = db
@@ -781,7 +784,9 @@ class Company(BackOffice, Library):
         done = {t["id"] for t in tasks if t["status"] == "done"}
         pending = {i["blocking_task"] for i in self.state["inbox"]
                    if i["status"] == "pending" and i.get("blocking_task")}
-        ready = [t for t in tasks if t["status"] == "queued" and done.issuperset(t["deps"])]
+        now = time.time()
+        ready = [t for t in tasks if t["status"] == "queued" and done.issuperset(t["deps"])
+                 and t.get("wait_until", 0) <= now]
         gates = {i["source"] for i in self.state["inbox"]
                  if i["status"] == "pending" and i["kind"] in ("direction", "design")}
         for t in ready:
@@ -829,8 +834,8 @@ class Company(BackOffice, Library):
             provider = (offline if r["mode"] == "sample" else
                         self.provider(self.keys.get(a["provider"], ""), self.conn(a["provider"])))
             return t, a, tier, entry, c, provider
-        if busy:
-            return None
+        if busy or any(t["status"] == "queued" and t.get("wait_until", 0) > now for t in tasks):
+            return None  # Work is in flight, or a retry is waiting its turn.
         if any(i["status"] == "pending" for i in self.state["inbox"]):
             r["status"] = "waiting"
         else:
@@ -902,6 +907,8 @@ class Company(BackOffice, Library):
             data.update(team_size=r["team_size"], worker_count=r["team_size"] - 2)
         if t.get("consultation"):
             data["consultation"] = t["consultation"]
+        if t.get("format_error"):
+            data["format_error"] = t["format_error"]
         if tier and r["mode"] != "sample":
             self.fit(data, t, a, tier)
         return json.dumps(data, ensure_ascii=False)
@@ -964,8 +971,9 @@ class Company(BackOffice, Library):
         a["status"] = "idle"
         if uncertain:
             entry["status"] = "uncertain"
-            t.update(status="failed", retryable=True)
-            self.event("failed", "模型请求未确认，预留金额保留；未自动重试。", t)
+            if not self.again(t, "模型平台没有回应，这次的预留先保留"):
+                t.update(status="failed", retryable=True)
+                self.event("failed", "模型请求未确认，预留金额保留。已自动重试过，仍未成功。", t)
         else:
             actual = cost(tier, i, o) + fee
             r["held"] -= entry["reservation"]
@@ -985,16 +993,34 @@ class Company(BackOffice, Library):
                 try:
                     self.accept(t, value)
                 except (ValueError, TypeError, KeyError, AttributeError) as error:
-                    t.update(status="failed", retryable=True)
-                    if not reason and value is None and o >= tier.output:
-                        reason = (f"输出达到这位成员单项任务的上限（{tier.output} tokens），内容被截断。"
-                                  "可以把任务写得更具体，或给这位成员换资深模型后重试。")
                     # Say what was wrong with the reply: the adapter's note, or what the check tripped on.
                     wrong = note or (f"缺少 {error}" if isinstance(error, KeyError) else str(error))
-                    self.event("failed", reason or f"模型返回的内容不符合要求：{wrong}。可以重试。", t)
+                    if value is None and o >= tier.output:
+                        wrong = f"输出达到上限（{tier.output} tokens）被截断"
+                    passing = reason and ("（429）" in reason or reason.startswith("无法连接模型平台"))
+                    if passing and self.again(t, reason):
+                        pass
+                    elif not reason and not t.get("attempts") and r["mode"] != "sample":
+                        # One bad reply should not stop a company. Ask once more, saying what was wrong.
+                        t.update(status="queued", attempts=1, format_error=wrong)
+                        self.event("retrying", f"回复不可用（{wrong}），自动再试一次", t)
+                    else:
+                        t.update(status="failed", retryable=True)
+                        self.event("failed", reason or f"模型返回的内容不符合要求：{wrong}。已自动重试过一次，"
+                                                       "可以把任务写得更具体，或换一个模型后重试。", t)
         if r.get("stopping") and not any(job["status"] == "running" for job in self.state["tasks"]):
             self.stop()
         self.save()
+
+    def again(self, t, why):
+        """Queue the task for another try after a short wait. False once its tries are used up."""
+        r, tried = self.state["run"], t.get("network", 0)
+        if r["mode"] == "sample" or r.get("stopping") or tried >= self.NETWORK_RETRIES:
+            return False
+        wait = self.RETRY_WAIT * (tried + 1)
+        t.update(status="queued", network=tried + 1, wait_until=time.time() + wait)
+        self.event("retrying", f"{why}。{wait} 秒后自动再试（第 {tried + 1} 次）", t)
+        return True
 
     def late(self, t, tier, entry, i, o, fee, uncertain):
         """The watchdog already released this member. The answer is dropped, the cost is not."""
@@ -1109,8 +1135,14 @@ class Company(BackOffice, Library):
         else:
             content = label(value["artifact"], 18000)
             verdict = value.get("verdict")
+            unsure = False
             if t["review"] and verdict not in ("pass", "rework", *(["escalate"] * (t["agent"] == "legal"))):
-                raise ValueError("无效审核结论")
+                # A reviewer who wrote its opinion without the agreed field still reviewed. Read the
+                # conclusion from the text. Failing that, let the work through with the opinion attached.
+                said = re.search(r'verdict\W{0,6}(pass|rework)|结论\W{0,4}(通过|退回|返工)', content, re.I)
+                verdict = {"通过": "pass", "退回": "rework", "返工": "rework"}.get(
+                    said[2], (said[1] or "").lower()) if said else "pass"
+                unsure = not said
             if t.get("final") and not t.get("supersedes") and len(self.state["tasks"]) >= MAX_TASKS:
                 t["status"] = "failed"
                 self.event("review_failed", "任务上限不足以安排最终审核", t)
@@ -1131,6 +1163,9 @@ class Company(BackOffice, Library):
                     self.event("note_ignored", "忽略无效项目笔记", t)
             if t["review"]:
                 t["verdict"] = verdict
+                if unsure:
+                    t["reserved"] = True
+                    self.event("review_reserved", "审核人没有给出明确结论，意见随稿交给 CEO", t)
                 original = self.find(t["deps"][0])
                 if verdict == "rework" and self.rework(t, content):
                     pass
