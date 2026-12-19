@@ -63,7 +63,22 @@ function statusRow(title,state,body){
 function previewHTML(files, token){
   const policy="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; worker-src 'none'";
   const probe=`<script>(()=>{
-    const send=status=>parent.postMessage({preview:'${token}',status},'*');
+    const send=(status,selection)=>parent.postMessage({preview:'${token}',status,selection},'*');
+    let picking=false;
+    addEventListener('message',e=>{
+      if(e.source===parent && typeof e.data?.pick==='boolean')picking=e.data.pick;
+    });
+    addEventListener('click',e=>{
+      if(!picking||!e.isTrusted)return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const el=e.target.closest('button,a,label,[role="button"]')||e.target;
+      const tag=el.localName;
+      const where=el.id?'#'+el.id:tag+'['+(Array.from(document.getElementsByTagName(tag)).indexOf(el)+1)+']';
+      const text=el.getAttribute('aria-label')||el.getAttribute('alt')||el.textContent||'';
+      picking=false;
+      send('selection',[where.slice(0,64),text.trim().slice(0,64)].join(' '));
+    },true);
     let failed=false;
     function fail(){failed=true;send('error')}
     addEventListener('error',fail,true);
@@ -73,7 +88,7 @@ function previewHTML(files, token){
       if(failed)return;
       if(!document.body || !(document.body.innerText.trim() || document.querySelector('canvas,svg,img,input,button')))return fail();
       send('ready');
-      const test=e=>{if(e.isTrusted&&!failed)send('tried')};
+      const test=e=>{if(e.isTrusted&&!failed&&!picking)send('tried')};
       for(const type of ['click','keydown','pointerup'])addEventListener(type,test,true);
     }));
     document.currentScript.remove();
@@ -83,7 +98,7 @@ function previewHTML(files, token){
   if(files['app.js'])html=html.replace('<script src="app.js"></script>',()=>'<script>'+files['app.js']+'</script>');
   return '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'">'+probe+html;
 }
-function appView(a,runId,onReady){
+function appView(a,runId,onReady,annotate){
   const box=elem('section','','app-delivery'), bar=elem('div','','app-controls');
   const stage=elem('div'), status=elem('small'), code=elem('details');
   status.setAttribute('role','status');
@@ -94,21 +109,39 @@ function appView(a,runId,onReady){
   const zip=elem('a','下载项目 ZIP');
   zip.href='/api/project/'+encodeURIComponent(runId)+'/'+encodeURIComponent(a.task)+'.zip';
   zip.download='OpenCompany-v'+a.version+'.zip';
+  const pick=button('批注元素',null,'annotate');
+  pick.hidden=true;
   const play=button('运行应用',()=>{
     const frame=elem('iframe'), token=Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
     frame.title='应用预览 v'+a.version;
     frame.setAttribute('sandbox','allow-scripts');
     frame.setAttribute('referrerpolicy','no-referrer');
     frame.setAttribute('allow',"camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'");
-    let failed=false;
+    let failed=false, picking=false;
+    pick.hidden=true;
+    pick.textContent='批注元素';
+    pick.setAttribute('aria-pressed','false');
+    function setPicking(value){
+      picking=value;
+      pick.textContent=value?'取消选取':'批注元素';
+      pick.setAttribute('aria-pressed',String(value));
+      frame.className=value?'picking':'';
+      frame.contentWindow.postMessage({pick:value},'*');
+    }
+    pick.onclick=()=>setPicking(!picking);
     const receive=e=>{
       if(e.source!==frame.contentWindow||e.origin!=='null'||e.data?.preview!==token||failed)return;
       const state=e.data.status;
-      if(state==='error'){
+      if(state==='selection'&&picking&&annotate&&typeof e.data.selection==='string'){
+        setPicking(false);
+        annotate('元素',e.data.selection.slice(0,132));
+      }else if(state==='error'){
+        pick.hidden=true;
         failed=true;
         status.textContent='运行出错，请退回修改';
         onReady?.(false);
       }else if(state==='ready'||state==='tried'){
+        pick.hidden=!annotate;
         const ok=!a.interactive||state==='tried';
         status.textContent=ok?'':(onReady?'请试用后验收':'');
         onReady?.(ok);
@@ -128,20 +161,32 @@ function appView(a,runId,onReady){
     observer.observe(document.body,{childList:true,subtree:true});
     play.textContent='重新运行';
   },'primary');
-  bar.append(play,zip,status);
+  bar.append(play,pick,zip,status);
   box.append(bar,stage,code);
   return box;
 }
-function documentView(a, expanded=false, runId, onReady) {
+function documentView(a, expanded=false, runId, onReady, annotate) {
   const d=elem(expanded?'div':'details','','lineitem');
   const heading=elem(expanded?'strong':'summary');
   heading.append(withMeta(a.title,'v'+(a.version||1)+'  '+label(a.review_status)));
   if(a.files){
-    d.append(heading,appView(a,runId,onReady),elem('p',a.text,'muted'));
+    d.append(heading,appView(a,runId,onReady,annotate),elem('p',a.text,'muted'));
     return d;
   }
-  d.append(heading,
-    elem('pre',a.text),button('下载文稿',()=>downloadMarkdown(a.text,'OpenCompany-'+a.task+'-v'+(a.version||1)+'.md')));
+  const text=elem('pre',a.text);
+  d.append(heading,text);
+  if(annotate){
+    let selection='';
+    const quote=button('批注选区',()=>annotate('原文',selection),'annotate');
+    quote.disabled=true;
+    text.onmouseup=text.onkeyup=text.ontouchend=()=>{
+      const range=window.getSelection();
+      selection=range&&text.contains(range.anchorNode)&&text.contains(range.focusNode)?range.toString().trim():'';
+      quote.disabled=!selection;
+    };
+    d.append(quote);
+  }
+  d.append(button('下载文稿',()=>downloadMarkdown(a.text,'OpenCompany-'+a.task+'-v'+(a.version||1)+'.md')));
   return d;
 }
 // Only counts and amounts. Never interpolate project text, prompts, names or IDs.
@@ -156,7 +201,7 @@ function projectSummary(s) {
     ['Estimated model spend',usd(s.run.spent)],
     ['Unconfirmed charges reserved',usd(s.run.held)]
   ];
-  return ['# OpenCompany', sample?'Offline sample with prewritten copy and no model calls.':'Local text project accepted by the CEO.',
+  return ['# OpenCompany', sample?'Offline sample with prewritten copy and no model calls.':'Local project accepted by the CEO.',
           ...counts.map(([k,v])=>'- '+k+' — '+v),
           'No external publishing or payments were executed.'].join('\n');
 }
@@ -167,6 +212,70 @@ function summaryView(s) {
            elem('pre',text),button('下载摘要',()=>downloadMarkdown(text,'OpenCompany-summary.md')));
   return d;
 }
+function iteratePanel(r,result){
+  const box=elem('details','','iterate'), goal=elem('textarea'), budget=elem('input');
+  goal.rows=2;
+  goal.maxLength=4000;
+  goal.placeholder=result.files?'下一版想改什么？':'这版文稿还想怎么改？';
+  goal.setAttribute('aria-label','下一版要求');
+  budget.inputMode='decimal';
+  budget.value=String(r.budget/1e6);
+  budget.setAttribute('aria-label','下一版预算（美元）');
+  const line=elem('div','','iteration-actions');
+  line.append(elem('span','预算 $'),budget,button('查看分工',()=>{
+    if(!goal.value.trim()){goal.focus();return;}
+    action('/next',{goal:goal.value.trim(),budget:budget.value.trim(),based_on:r.id});
+  },'primary'));
+  box.append(elem('summary','基于这版继续'),goal,line);
+  return box;
+}
+function compareRelease(r, current){
+  const base=r.baseline, box=elem('details','','compare-release');
+  box.append(elem('summary','对比 v'+base.version+'　'+current.changes.join('、')+' 已更改'));
+  for(const [name,part] of Object.entries(current.excerpts||{})){
+    const diff=elem('div','','release-diff');
+    diff.append(elem('small',name+'　首处变化'));
+    if(part.before)diff.append(elem('pre','− '+part.before,'removed'));
+    if(part.after)diff.append(elem('pre','+ '+part.after,'added'));
+    box.append(diff);
+  }
+  if(base.files){
+    box.append(appView({task:base.task,files:base.files,version:base.version,
+                       interactive:base.interactive},base.run));
+  }else {
+    const old=elem('details');
+    old.append(elem('summary','上一版全文'),elem('pre',base.text));
+    box.append(old);
+  }
+  return box;
+}
+function impact(i,s){
+  const names=(i.affected||[]).map(id=>s.agents.find(a=>a.id===id)?.name).filter(Boolean);
+  return [
+    names.length&&i.kind!=='team'?'影响 '+names.join('、'):'',
+    !i.candidate&&Number.isFinite(i.reserve)?'执行预留 '+usd(i.reserve):''
+  ].filter(Boolean).join('　');
+}
+function queueCard(i,s){
+  const entry=button('',()=>openSheet('request',i.id),'queue-item');
+  const amount=i.amount??i.reserve??i.estimate;
+  const meta=elem('small',sender(s,i));
+  if(Number.isFinite(amount)&&s.run.mode==='live'){
+    const prefix=i.kind==='team'?'预计 ':i.amount!=null?'':'预留 ';
+    meta.append(elem('span',prefix+usd(amount)));
+  }
+  entry.append(meta,elem('strong',i.title));
+  if(i.affected?.length && i.kind!=='team')entry.append(elem('small','影响 '+i.affected.length+' 个岗位'));
+  return entry;
+}
+function renderQueue(s,pending){
+  const queue=$('queue'),list=$('requests');
+  queue.hidden=!pending.length;
+  const key=JSON.stringify(pending);
+  if(list.token===key)return;
+  list.token=key;
+  list.replaceChildren(...pending.map(i=>queueCard(i,s)));
+}
 function decision(i,s) {
   const sample=s.run.mode==='sample';
   const team=i.kind==='team', journal=sample&&s.run.sample_version===2;
@@ -175,7 +284,7 @@ function decision(i,s) {
   const web=final&&source?.files;
   let ready=false;
   const detail=[
-    i.detail, !sample && i.instruction && i.instruction!==i.detail && '拟执行　'+i.instruction,
+    i.detail, !sample&&impact(i,s), !sample && i.instruction && i.instruction!==i.detail && '拟执行　'+i.instruction,
     !sample && i.candidate && i.candidate.name+'（'+label(i.candidate.tier)+'）首项任务预留薪资 '+usd(i.reserve),
     Number.isFinite(i.amount) && '金额 '+usd(i.amount),
     i.legal && '法务　'+i.legal,
@@ -196,17 +305,40 @@ function decision(i,s) {
   if(team){
     const duties=elem('div','','duties');
     n.children[1].hidden=true;
+    if(s.run.baseline){
+      n.append(elem('strong','基于 v'+s.run.baseline.version+' 修改'),elem('p',s.run.goal));
+      const choices=s.run.baseline.choices;
+      if(choices.length){
+        const history=elem('details');
+        history.append(elem('summary','沿用的产品决定'),...choices.map(c=>row(c.title,[c.choice,c.note].filter(Boolean).join('　'))));
+        n.append(history);
+      }
+    }
     for(const a of s.agents){
       const job=s.tasks.filter(t=>t.agent===a.id&&t.id!=='plan').map(t=>t.title).join('、');
       const line=elem('div'), icon=elem('span','','avatar');
       icon.innerHTML=PixelOffice.avatar(a.department,s.agents.indexOf(a));
       const text=elem('div',a.name);
-      text.append(elem('small',job||(a.office?(s.run.effort==='instant'?'待命':'终审与隐私检查'):'组队与协调')));
+      const legal=a.office&&s.run.effort!=='instant';
+      text.append(elem('small',job||(legal?'终审与隐私检查':a.id==='coo'&&!s.run.baseline?'组队与协调':'待命')));
       line.append(icon,text);
       if(!sample){
         // What hiring this member costs: the model's rate for reading and for writing.
         const pay=s.run.connections?.find(c=>c.id===a.provider)?.tiers?.[a.tier];
-        line.append(elem('small',a.model+(pay?'　薪资 $'+pay.input_rate/100+' / $'+pay.output_rate/100:'')));
+        if((job||legal)&&s.run.connections?.length>1){
+          const picker=elem('select');
+          picker.setAttribute('aria-label',a.name+' 的开工模型');
+          for(const c of s.run.connections){
+            const m=c.tiers[a.tier];
+            const option=elem('option',m.model+' ('+c.id+')');
+            option.title='每百万 tokens　读 $'+m.input_rate/100+' / 写 $'+m.output_rate/100;
+            option.value=c.id;
+            picker.append(option);
+          }
+          picker.value=a.provider;
+          picker.onchange=()=>action('/assign',{id:i.id,member:a.id,provider:picker.value});
+          line.append(picker);
+        }else line.append(elem('small',a.model+(pay?'　薪资 $'+pay.input_rate/100+' / $'+pay.output_rate/100:'')));
       }
       duties.append(line);
     }
@@ -214,6 +346,7 @@ function decision(i,s) {
     if(s.run.delivery==='web')n.append(elem('strong','交付离线 Web 应用和源码'));
     n.append(duties);
   }else if(source){
+    if(final&&source.changes&&s.run.baseline)n.append(compareRelease(s.run,source));
     if(web){
       const review=elem('details','','web-review');
       review.append(elem('summary','审核意见'),elem('pre',detail));
@@ -223,12 +356,27 @@ function decision(i,s) {
     n.append(documentView(source,final,s.run.id,ok=>{
       ready=ok;
       actions.children[0].disabled=!ok;
-    }));
+    },final&&!sample?annotate:null));
   }
   if(journal&&i.kind==='design'){
     const compare=elem('div','','notebooks');
     compare.innerHTML=PixelOffice.notebook(true)+PixelOffice.notebook(false);
     n.append(compare);
+  }
+
+  function annotate(kind,value){
+    const quote=value.replace(/[\s\u0000-\u001f]+/g,' ').trim();
+    if(!quote)return;
+    const ref='〔v'+source.version+' '+kind+'〕'+quote.slice(0,160)+(quote.length>160?'…':'')+'\n';
+    const next=(comment.value?comment.value+'\n':'')+ref;
+    if(next.length>=comment.maxLength){
+      $('sheet-feedback').textContent='批注过长，请缩短选区或已有意见。';
+      return;
+    }
+    $('sheet-feedback').textContent='';
+    comment.value=next;
+    comment.oninput();
+    comment.focus();
   }
   const comment=elem('textarea');
   comment.maxLength=800;
@@ -252,7 +400,8 @@ function decision(i,s) {
     legal:i.blocking_task?['继续','停止项目']:['接受风险并继续','退回修改'],
     acceptance:['验收并完成','退回修改']
   }[i.kind] || ['批准','拒绝'];
-  captions.forEach((caption,index)=>actions.append(button(caption,()=>{
+  captions.forEach((caption,index)=>actions.append(button(caption,event=>{
+    if(event?.detail>1)return;
     const body={id:i.id,approve:!index};
     if(web&&!index){
       if(!ready)return;
@@ -260,7 +409,8 @@ function decision(i,s) {
     }
     const note=(comment.value||'').trim();
     if(note) body.comment=note;
-    if((final||team) && index && !note) {
+    const onlyQuotes=note&&note.split('\n').every(line=>!line.trim()||/^〔v\d+ (原文|元素)〕/.test(line));
+    if((final||team) && index && (!note||onlyQuotes)) {
       $('sheet-feedback').textContent='请先填写修改意见。';
       comment.focus();
       return;
@@ -337,6 +487,7 @@ function apiFields(initial='openai',remove=null) {
     pick.value=p.models[0]?.model||'';
     pick.hidden=!!p.needs_model;
     key.hidden=!!p.free;
+    updateKeyHints();
     url.hidden=!p.needs_url;
     model.hidden=!p.needs_model;
     model.setAttribute('list',platform.value==='ollama'?'local-list':'');
@@ -350,7 +501,7 @@ function apiFields(initial='openai',remove=null) {
     show();
   };
   return {
-    node,platform,
+    node,platform,key,pick,
     fill() {
       const chosen=platform.value||initial;
       platform.replaceChildren(...Object.entries(platforms).map(([id,p])=>{
@@ -374,10 +525,17 @@ function apiFields(initial='openai',remove=null) {
 }
 let localModels=[];
 const accounts=[], linkApi=apiFields();
+function updateKeyHints(){
+  for(const [i,a] of accounts.entries()){
+    a.key.placeholder=i&&a.platform.value==='openai'&&accounts[0].platform.value==='openai'?'留空复用首行密钥':'API Key';
+  }
+}
 function addAccount(){
   if(accounts.length>=8)return;
   const unused=Object.keys(platforms).find(id=>!accounts.some(a=>a.platform.value===id));
-  const account=apiFields(unused||'openai',accounts.length?()=>{
+  const sibling=accounts[0]?.read().platform;
+  const same=sibling==='openai'&&platforms.openai?.models.find(m=>!accounts.some(a=>a.read().model===m.model));
+  const account=apiFields(same?sibling:(unused||'openai'),accounts.length?()=>{
     accounts.splice(accounts.indexOf(account),1);
     $('api').replaceChildren(...accounts.map(a=>a.node));
     $('add-api').hidden=false;
@@ -385,6 +543,11 @@ function addAccount(){
   accounts.push(account);
   $('api').append(account.node);
   if(Object.keys(platforms).length)account.fill();
+  if(same){
+    const pick=account.pick;
+    pick.value=same.model;
+    pick.onchange();
+  }
   $('add-api').hidden=accounts.length>=8;
   if(accounts.length>1)account.platform.focus();
 }
@@ -507,11 +670,7 @@ function updateSheet(){
     box.replaceChildren(decision(item,s));
   }else if(type==='list'){
     $('sheet-title').textContent='待批事项';
-    box.replaceChildren(...requests.map(i=>{
-      const entry=button('',()=>openSheet('request',i.id),'request-link');
-      entry.append(elem('small',sender(s,i)),elem('strong',i.title));
-      return entry;
-    }));
+    box.replaceChildren(...requests.map(i=>queueCard(i,s)));
   }else{
     $('sheet-title').textContent=person.name;
     const tasks=s.tasks.filter(t=>t.agent===id);
@@ -647,7 +806,11 @@ function render(s) {
   const inUse=new Set(s.agents.filter(a=>a.status!=='removed').map(a=>a.provider));
   const planning=r.confirm_team&&!r.team_confirmed;
   const missing=sample?[]:r.connections?r.connections.filter(c=>(planning||inUse.has(c.id))&&!c.ready):[{id:'',name:'API'}];
-  const asking=!archive&&(retry||!$('resume').hidden)?missing:[];
+  const prompts=new Map(missing.map(c=>{
+    const root=r.connections?.find(x=>x.id===c.shared_with)||c;
+    return [root.id,root];
+  }));
+  const asking=!archive&&(retry||!$('resume').hidden)?[...prompts.values()]:[];
   // Rebuild only when the set of missing keys changes, so a half-typed key survives polling.
   if($('resume-keys').token!==JSON.stringify(asking)){
     $('resume-keys').token=JSON.stringify(asking);
@@ -666,10 +829,16 @@ function render(s) {
   goalsView(s);
   const staff=new Map(s.agents.map(a=>[a.id,a.name]));
   const title=id=>s.tasks.find(x=>x.id===id)?.title||id;
-  const pending=s.inbox.filter(i=>i.status==='pending'&&!i.superseded&&active);
+  // Stable order within each priority. Keep the active form open as other teams report in.
+  const blocking=i=>Number(!!(i.blocking_task||i.kind==='team'));
+  const pending=s.inbox.filter(i=>i.status==='pending'&&!i.superseded&&active)
+    .sort((a,b)=>blocking(b)-blocking(a)||(b.affected?.length||0)-(a.affected?.length||0));
+  renderQueue(s,pending);
   const result=s.artifacts.find(a=>a.task===r.accepted);
   $('result-panel').hidden=!result;
   $('result').replaceChildren(...(result?[documentView(result,true,r.id),summaryView(s)]:[]));
+  if(result&&!sample&&result.changes&&r.baseline)$('result').append(compareRelease(r,result));
+  if(result&&!sample&&!archive)$('result').append(iteratePanel(r,result));
   if(result&&!result.files&&!archive&&!sample&&!r.delivery&&/app|网站|网页|应用|游戏/i.test(r.goal)){
     $('result').append(button('继续开发 Web 应用',()=>{
       if(confirm('按原目标开始新里程碑？保留原文档，重新生成分工。预算 '+usd(r.budget)))
@@ -683,7 +852,7 @@ function render(s) {
   overview(s,office,pending,result);
   $('team-tools').hidden=!editable;
   sectionTitle('staff-title','团队',office.length);
-  const messages=s.events.filter(e=>['question','reply','apply','report','rework'].includes(e.kind));
+  const messages=s.events.filter(e=>['question','reply','apply','report','rework','progress'].includes(e.kind));
   $('chat-panel').hidden=!messages.length;
   sectionTitle('chat-title','动态',messages.length);
   list('chat',messages.reverse(),e=>{
@@ -755,19 +924,33 @@ async function refresh(){
 async function action(path,body,done){
   if(busy||archive)return;
   busy=true; ++version;
+  let next;
   $('feedback').textContent='正在提交…';
   try {
     await request(path,body);
-    if(path==='/decision'&&sheet?.id===body.id)closeSheet();
+    if(path==='/decision'&&sheet?.id===body.id){
+      next=floorState.pending.find(i=>i.id!==body.id)?.id;
+      closeSheet();
+    }
     if(path==='/start'||path==='/next'){creating=false;notes.clear();}
-    if(body.id)notes.delete(body.id);
+    if(body.id&&path!=='/assign')notes.delete(body.id);
     done?.();
     $('feedback').textContent='';
   }catch(e){
     $('feedback').textContent=sheet?'':e.message;
     if(sheet)$('sheet-feedback').textContent=e.message;
   }
-  finally{busy=false;await refresh();}
+  finally{
+    busy=false;
+    await refresh();
+    if(next&&!sheet&&!archive&&floorState?.pending.some(i=>i.id===next)){
+      openSheet('request',next);
+      // A fast second tap on the old button must never submit the next decision.
+      const panel=$('inbox');
+      panel.inert=true;
+      setTimeout(()=>{panel.inert=false;},450);
+    }
+  }
 }
 // Work effort: how much process the company puts around the work.
 const EFFORTS={
@@ -826,7 +1009,7 @@ $('start').onsubmit=async e=>{
   for(const [i,c] of connections.entries()){
     const p=platforms[c.platform];
     const error=!p?'请等待模型加载':!c.model?'请选择模型':p.needs_url&&!c.base_url?'请填写接口地址':
-      !p.free&&!c.base_url?.startsWith('http://')&&!c.key&&!connections.slice(0,i).some(x=>x.platform===c.platform&&x.key)?'请填写 API Key':'';
+      !p.free&&!c.base_url?.startsWith('http://')&&!c.key&&!connections.slice(0,i).some(x=>x.platform===c.platform&&x.base_url===c.base_url&&x.key)?'请填写 API Key':'';
     if(error){$('feedback').textContent='第 '+(i+1)+' 个模型，'+error;accounts[i].node.scrollIntoView?.({block:'center'});return;}
   }
   const names=accounts.map((a,i)=>a.name()+'  '+connections[i].model);

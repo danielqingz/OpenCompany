@@ -61,8 +61,9 @@ class BackOffice:
             reviewer = next((t["agent"] for t in tasks if t["review"] and final
                              and t["agent"] != final["agent"]), "coo")
             ahead += reserve_for(self.tier(people[reviewer]))
-            if "legal" in people and self.effort()["legal"]:
-                ahead += reserve_for(self.tier(people["legal"]))
+        if ("legal" in people and self.effort()["legal"] and
+                not any(t["review"] and t["agent"] == "legal" and not t.get("replaced_by") for t in tasks)):
+            ahead += reserve_for(self.tier(people["legal"]))
         return int((ahead + extra) * self.ratio())
 
     def cheapest(self, level):

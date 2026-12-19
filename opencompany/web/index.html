@@ -130,11 +130,17 @@
         <p id="handoff"></p>
         <button id="attention" aria-live="polite" hidden></button>
       </div>
-      <div id="office" class="scene">
-        <div class="floor">
-          <div id="room"></div>
-          <div id="seats"></div>
+      <div class="desk-layout">
+        <div id="office" class="scene">
+          <div class="floor">
+            <div id="room"></div>
+            <div id="seats"></div>
+          </div>
         </div>
+        <aside id="queue" aria-label="待你决策" hidden>
+          <h2>待你决策</h2>
+          <div id="requests"></div>
+        </aside>
       </div>
     </section>
     <p role="status" id="failure"></p>
