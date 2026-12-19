@@ -18,6 +18,7 @@ from .workflow import (DECISIONS, EFFORT, MAX_TASKS, MAX_INBOX,
                       attach_reviews, reserve_for, check_text)
 from .sample import SAMPLE_GOAL, BUTTONS, sample_response
 from .legacy_sample import sample_response as legacy_response
+from .decisions import affected, communication
 from .continuity import handoff, revision_jobs, change_excerpts
 from .office import BackOffice
 from .delivery import target, interactive, web_files
@@ -107,6 +108,16 @@ class Company(BackOffice, Library):
             s = copy.deepcopy(self.state)
             for c in (s["run"] or {}).get("connections", []):
                 c["ready"] = self.has_key(c)
+            # Project current dependencies rather than persisting a stale count in the inbox.
+            members = {a["id"]: a for a in s["agents"]}
+            for item in s["inbox"]:
+                if item["status"] != "pending" or item.get("superseded"):
+                    continue
+                jobs = affected(item, s["tasks"])
+                item["affected"] = list(dict.fromkeys(t["agent"] for t in jobs))
+                gated = [t for t in s["tasks"] if t.get("gate") == item["id"] and t["status"] == "waiting"]
+                if gated and s["run"]["mode"] == "live":
+                    item["reserve"] = sum(self.reservation(t, members[t["agent"]]) for t in gated)
             s["firm"] = copy.deepcopy(self.firm)
             return s
 
@@ -232,6 +243,10 @@ class Company(BackOffice, Library):
         # Limit output without shrinking the space for the original request or feedback.
         output = min(tier.output, 2048 if t.get("final") else 1024)
         return replace(tier, output=output, salary=tier.salary - tier.output + output)
+
+    def reservation(self, t, a):
+        tier = self.task_tier(t, a)
+        return reserve_for(tier) + (tool_reserve(self.conn(a["provider"])["api"]) if tier.tools else 0)
 
     def has_key(self, c):
         return c["keyless"] or c["id"] in self.keys or self.state["run"]["mode"] == "sample"
@@ -641,7 +656,7 @@ class Company(BackOffice, Library):
             if not r or r["status"] in TERMINAL or r.get("stopping"):
                 raise ValueError("没有待处理的项目")
             item = next((i for i in self.state["inbox"] if i["id"] == id_), None)
-            if not item or item["status"] != "pending":
+            if not item or item["status"] != "pending" or item.get("superseded"):
                 raise ValueError("审批不存在或已处理")
             if comment != "":
                 comment = label(comment, 2000 if item["kind"] == "brief" else 800)
@@ -770,6 +785,12 @@ class Company(BackOffice, Library):
         instruction = proposal.get("instruction") or ""
         if instruction:
             instruction = label(instruction, 3000)
+        if self.state["run"]["mode"] == "live":
+            route = communication(source, proposal, self.state["tasks"])
+            if route:
+                message = detail if route == "progress" else "已安排相同工作，跳过重复请求：" + title
+                self.event(route, message, source)
+                return
         if kind in ("task", "consult"):
             if not any(a["id"] == proposal.get("agent") and a["status"] != "removed"
                        and not a.get("office") for a in self.state["agents"]):
@@ -953,8 +974,7 @@ class Company(BackOffice, Library):
             a = next(a for a in self.state["agents"] if a["id"] == t["agent"])
             # Planning and reading handed-over material never need the web or a sandbox.
             tier = self.task_tier(t, a)
-            reserve = 0 if r["mode"] == "sample" else reserve_for(tier) + (
-                tool_reserve(self.conn(a["provider"])["api"]) if tier.tools else 0)
+            reserve = 0 if r["mode"] == "sample" else self.reservation(t, a)
             shortage = r["spent"] + r["held"] + reserve - r["budget"]
             if shortage > 0:
                 # A concurrent reservation may be released for much less. Wait for settlement.
