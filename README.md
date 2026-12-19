@@ -171,6 +171,10 @@ python3 -m opencompany --open
 
 Choose **做应用** or ask for an offline rock-paper-scissors app with a scoreboard. To override automatic routing, use **公司与团队设置** → **交付类型**. Review the delivery format at team approval.
 
+Open a desk bubble or **待你决策** to review pending requests. Check the affected roles and any extra reservation. The next pending request opens after you decide.
+
+Select text and click **批注选区** to quote a passage. In a running preview, click **批注元素** and pick a control. Add your instructions and choose **退回修改** to send the version and reference back to its author.
+
 Click **运行应用**, play a round, then approve or request changes. **下载项目 ZIP** exports the HTML, CSS and JavaScript. Inspect generated code before running it outside the preview sandbox. Unzip and open index.html to run locally.
 
 [Rock-paper-scissors example](examples/rock-paper-scissors/)
@@ -216,7 +220,7 @@ What's next is in the [TODO](TODO.md) (Chinese).
 
 ## Developing
 
-Small pull requests are welcome. Say how to reproduce or verify the change, and attach a screenshot for UI work.
+[Report a problem, suggest a workflow improvement or share your company](https://github.com/danielqingz/OpenCompany/issues/new/choose). Small pull requests are welcome. See the [contributing guide](CONTRIBUTING.md).
 
 ```sh
 ./check.sh
