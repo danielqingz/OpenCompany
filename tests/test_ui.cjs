@@ -91,5 +91,23 @@ setImmediate(async()=>{
  ctx.confirm=()=>true;
  pm.children.at(-1).onclick();
  assert.deepEqual(JSON.parse(calls.at(-1)[1].body),{action:'remove',id:'pm'});
+ await settle();
+ const teamRequest={id:'team1',kind:'team',source:'plan',detail:'分工',title:'确认分工',status:'pending'};
+ const proposed=ctx.decision(teamRequest,{...state,agents:state.agents.slice(0,2)});
+ const picker=proposed.children[2].children[1].children.at(-1);
+ assert.equal(picker.value,'c1');
+ picker.value='c2';
+ picker.onchange();
+ assert.equal(calls.at(-1)[0],'/api/company/assign');
+ assert.deepEqual(JSON.parse(calls.at(-1)[1].body),{id:'team1',member:'pm',provider:'c2'});
+ await settle();
+ const iteration=ctx.iteratePanel({...state.run,id:'old'},state.artifacts[0]);
+ iteration.children[1].value=' 改成两列 ';
+ iteration.children[2].children[2].onclick();
+ assert.equal(calls.at(-1)[0],'/api/company/next');
+ assert.deepEqual(JSON.parse(calls.at(-1)[1].body),{goal:'改成两列',budget:'0.25',based_on:'old'});
+ const diff=ctx.compareRelease({baseline:{version:1,text:'旧版'}},
+   {changes:['文稿'],excerpts:{文稿:{before:'旧版',after:'<img>'}}});
+ assert.equal(diff.children[1].children[2].textContent,'+ <img>');
  console.log('live UI render, decision, model picker and removal passed');
 });

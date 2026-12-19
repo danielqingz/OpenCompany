@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from opencompany.provider import catalog, connection
 from opencompany.runtime import Company
 from test_runtime import GOAL, TEST_KEY, plan
 
@@ -33,6 +34,39 @@ class ModelChoiceTest(unittest.TestCase):
                 return dict(artifact=item["task"], verdict="pass"), 100, 50
             return call
         return Company(self.db, factory, background=False)
+
+    def test_openai_choices_and_default_pair(self):
+        offers = catalog()["openai"]["models"]
+        prices = {"gpt-6-luna": (10, 50), "gpt-6.1-terra": (100, 500),
+                  "gpt-6.2-sol": (200, 1000), "gpt-6.3-astra": (800, 4000), "gpt-5.5": (500, 3000)}
+        self.assertTrue(prices.keys() <= {m["model"] for m in offers})
+        self.assertEqual([t["model"] for t in connection("c1")["tiers"].values()], ["gpt-5.4-mini", "gpt-5.4"])
+        for model, rates in prices.items():
+            for tier in connection("c1", model=model)["tiers"].values():
+                self.assertEqual((tier["model"], tier["input_rate"], tier["output_rate"]), (model, *rates))
+
+    def test_reassign_before_kickoff_and_restore_shared_key(self):
+        c = self.company()
+        c.start(GOAL, budget="5", connections=[dict(platform="openai", model="gpt-6.2-sol", key=TEST_KEY),
+                                               dict(platform="openai", model="gpt-6-luna")], team_size=7)
+        c.tick()
+        item, = [i for i in c.state["inbox"] if i["status"] == "pending"]
+        estimate = item["estimate"]
+        with self.assertRaises(ValueError):
+            c.assign(item["id"], "pr", "c9")
+        c.assign(item["id"], "pr", "c2")
+        self.assertLess(item["estimate"], estimate)
+        self.assertEqual(item["allocation"]["pr"], "c2")
+        self.assertNotIn(TEST_KEY, json.dumps(c.state))
+        c = self.company()
+        c.control("resume", keys={"c1": TEST_KEY})
+        self.assertTrue(c.ready())
+        self.assertEqual(len(self.calls), 1)
+        c.decide(item["id"], True)
+        with self.assertRaises(ValueError):
+            c.assign(item["id"], "pr", "c1")
+        c.tick()
+        self.assertEqual(self.calls[-1][:3], ("brief", "gpt-6-luna", TEST_KEY))
 
     def test_the_planner_matches_models_to_the_work(self):
         c = self.company()

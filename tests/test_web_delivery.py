@@ -46,8 +46,10 @@ class WebDelivery(unittest.TestCase):
                 self.reports -= 1
                 return {"artifact": "# 计划\n可以开始开发。"}, 50, 50
             files = dict(FILES)
-            if d["feedback"]:
+            if d["feedback"] or "重置" in d["goal"]:
                 files["index.html"] = files["index.html"].replace("清零", "重置")
+            if "重来" in d["feedback"]:
+                files["index.html"] = files["index.html"].replace("重置", "重来")
             return dict(artifact="点击出招，连续对局。", files=files), 50, 50
         return dict(artifact="规则已核对", verdict="pass"), 50, 50
 
@@ -65,6 +67,79 @@ class WebDelivery(unittest.TestCase):
         self.assertTrue(self.c.find("deliver")["web"])
         self.c.decide(item["id"], True)
         return self.drain()
+
+    def signed_off(self):
+        first, = self.run_to_review()
+        self.c.decide(first["id"], True, preview=first["source"])
+        return self.c.state["run"]["id"]
+
+    def test_handoff_reuses_sources_and_checks_new_version(self):
+        original = self.signed_off()
+        with self.assertRaises(ValueError):
+            self.c.advance("继续", based_on="stale")
+        count = len(self.calls)
+        self.c.advance("清零按钮改成重置", based_on=original)
+        item, = self.drain()
+        self.assertEqual(item["kind"], "team")
+        self.assertEqual(len(self.calls), count)
+        self.assertEqual(self.c.state["run"]["spent"], 0)
+        self.assertEqual(self.c.find("deliver")["agent"], "dev")
+        self.assertEqual(self.c.find("check")["agent"], "qa")
+        self.c.control("resume", key=TEST_KEY)
+        self.c.decide(item["id"], True)
+        second, = self.drain()
+        self.assertEqual(len(self.calls) - count, 3)
+        dev, qa, legal = [d for d, _ in self.calls[count:]]
+        self.assertIn("清零", dev["source_files"]["index.html"])
+        self.assertTrue(dev["interactive"])
+        self.assertIn("重置", qa["source_files"]["index.html"])
+        change = qa["change_excerpts"]["index.html"]
+        self.assertIn("清零", change["before"])
+        self.assertIn("重置", change["after"])
+        self.assertEqual(legal["role"], "法务")
+        doc = self.c.artifact_for(self.c.find(second["source"]))
+        self.assertEqual((doc["version"], doc["changes"]), (2, ["index.html"]))
+        self.c.decide(second["id"], True, preview=second["source"])
+        self.assertIn("清零", self.c.state["run"]["baseline"]["files"]["index.html"])
+        self.assertIn("重置", doc["files"]["index.html"])
+
+    def test_rework_after_signoff_keeps_numbering_and_latest_source(self):
+        self.c.advance("清零改成重置", based_on=self.signed_off())
+        self.c.control("resume", key=TEST_KEY)
+        item, = self.drain()
+        self.c.decide(item["id"], True)
+        second, = self.drain()
+        self.c.decide(second["id"], False, "按钮改成重来")
+        third, = self.drain()
+        self.assertIn("重置", [d for d, _ in self.calls if d["final"]][-1]["source_files"]["index.html"])
+        self.c.decide(third["id"], True, preview=third["source"])
+        self.c.advance("继续修改", based_on=self.c.state["run"]["id"])
+        base = self.c.state["run"]["baseline"]
+        self.assertEqual(base["version"], 3)
+        self.assertIn("重来", base["files"]["index.html"])
+        self.assertNotIn("baseline", base)
+
+    def test_replan_keeps_the_original_project(self):
+        self.c.advance("请改为重置", based_on=self.signed_off())
+        self.c.control("resume", key=TEST_KEY)
+        item, = self.drain()
+        self.c.decide(item["id"], False, "再核对一次规则")
+        again, = self.drain()
+        self.assertEqual(again["kind"], "team")
+        self.assertEqual(self.calls[-1][0]["task_id"], "plan")
+        self.c.decide(again["id"], True)
+        approval, = self.drain()
+        self.assertEqual(approval["kind"], "acceptance")
+        self.assertIn("清零", [d for d, _ in self.calls if d["final"]][-1]["source_files"]["index.html"])
+
+    def test_handoff_cannot_deliver_identical_sources(self):
+        self.c.advance("再加个按钮", based_on=self.signed_off())
+        self.c.control("resume", key=TEST_KEY)
+        item, = self.drain()
+        self.c.decide(item["id"], True)
+        self.assertEqual(self.drain(), [])
+        self.assertIn("完全相同", self.calls[-1][0]["format_error"])
+        self.assertEqual(self.c.state["run"]["status"], "failed")
 
     def test_reject_reports_and_retry_once(self):
         self.reports = 2

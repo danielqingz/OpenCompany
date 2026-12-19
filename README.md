@@ -49,14 +49,14 @@ Write a goal and a budget. The lead proposes roles, tasks, and a model for each 
 
 ### Bring Your Own Models
 
-Connect up to eight models to one company. The lead matches them to the work: strong models for hard tasks, cheap ones for easy tasks.
+Connect up to eight models. Switch the developer or reviewer to another model before kickoff and see the cost estimate update.
 
 </td>
 <td width="50%" valign="top">
 
-### Goals and Milestones
+### Keep the Team for Version Two
 
-One long-term goal, a list of milestones. Sign one off, start the next. Change them whenever you like.
+After sign-off, choose **基于这版继续** and ask for a win streak counter. The developer gets the accepted source. The reviewer checks the update. Compare both versions and try the app before signing off.
 
 </td>
 </tr>
@@ -142,6 +142,8 @@ A one-line slogan is not treated like a big project. Team size and effort are au
   <kbd>Ollama</kbd> &nbsp;
   <kbd>+ any OpenAI-compatible endpoint</kbd>
 </p>
+
+Choose from GPT-5.4 mini, 5.4, 5.5, 6 Luna, 6.1 Terra, 6.2 Sol and 6.3 Astra, subject to API account access. The first row plans the work. Additional models on the same provider and endpoint can reuse its key.
 
 Default models and prices are listed in the [runtime guide](docs/RUNTIME.md) (Chinese).
 

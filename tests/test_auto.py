@@ -32,7 +32,7 @@ class AutoTest(unittest.TestCase):
             return full, 400, 200
         if item["review"]:
             return dict(artifact="核对日期", verdict="rework" if item["task_id"] == "check" else "pass"), 200, 50
-        return dict(artifact="Closed tomorrow.", action=dict(kind="hire")), 200, 50
+        return dict(artifact="See you Friday!" if item.get("accepted_text") else "Closed tomorrow.", action=dict(kind="hire")), 200, 50
 
     def decide(self, kind, comment=""):
         for _ in range(20):
@@ -58,6 +58,22 @@ class AutoTest(unittest.TestCase):
         self.decide("team")
         self.decide("acceptance")
         self.assertIn("法务", [d["role"] for d, _ in self.calls])
+
+    def test_continue_short_copy_without_replanning(self):
+        self.c.start(self.goal, TEST_KEY, "5", effort="auto", mission="经营一家咖啡馆")
+        self.decide("team")
+        self.decide("acceptance")
+        for kind in ("external_spend", "hire", "publish", "design"):
+            self.c.state["inbox"].append(dict(kind=kind, status="approved", title=kind, instruction="用暖色"))
+        self.c.advance("周五再见", based_on=self.c.state["run"]["id"])
+        self.decide("team")
+        self.assertEqual(len(self.calls), 3)
+        self.decide("acceptance")
+        self.assertEqual(self.outputs[3:], [2048, 1024])
+        data = self.calls[3][0]
+        self.assertEqual(data["accepted_text"], "Closed tomorrow.")
+        self.assertEqual([d["title"] for d in data["previous_release"]["product_decisions"]], ["design"])
+        self.assertEqual(self.c.artifact_for(self.c.find("deliver"))["version"], 2)
 
     def test_ceo_requests_revision(self):
         self.c.start(self.goal, TEST_KEY, "5", effort="auto")

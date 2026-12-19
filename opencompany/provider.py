@@ -27,7 +27,12 @@ PLATFORMS = {
     "openai": dict(
         name="OpenAI", api="openai", base_url="https://api.openai.com/v1",
         pricing="https://developers.openai.com/api/docs/pricing",
-        models=(("gpt-5.4-mini", "0.75", "4.50"), ("gpt-5.4", "2.50", "15"))),
+        # First two entries remain the implicit standard/senior pair for old clients.
+        # Additional Responses models, standard short-context prices checked 2026-12-19.
+        models=(("gpt-5.4-mini", "0.75", "4.50"), ("gpt-5.4", "2.50", "15"),
+                ("gpt-6-luna", "0.10", "0.50"), ("gpt-6.1-terra", "1", "5"),
+                ("gpt-6.2-sol", "2", "10"), ("gpt-6.3-astra", "8", "40"),
+                ("gpt-5.5", "5", "30"))),
     "anthropic": dict(
         name="Anthropic", api="anthropic", base_url="https://api.anthropic.com/v1",
         pricing="https://platform.claude.com/docs/en/about-claude/pricing",
