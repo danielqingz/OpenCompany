@@ -41,7 +41,7 @@ class CatalogTest(unittest.TestCase):
 class KeyTest(unittest.TestCase):
     def test_keys_from_any_provider_are_accepted_and_bad_ones_explained(self):
         from opencompany.workflow import api_key
-        for key in ("sk-proj-Abc_123-xyz", "id123.secretXYZ", "abc+def/ghi==", "user@gateway:token-42"):
+        for key in ("sk-" + "proj-Abc_123-xyz", "id123.secretXYZ", "abc+def/ghi==", "user@gateway:token-42"):
             self.assertEqual(api_key(key), key)
         self.assertEqual(api_key("  sk-test-0000000000\u200b\n"), "sk-test-0000000000")
         for bad, reason in (("", "还没有填"), ("   ", "还没有填"), ("short", "长度不对，收到 5 个字符"),

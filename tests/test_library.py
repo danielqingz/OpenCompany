@@ -1,6 +1,9 @@
 import base64
 import io
 import json
+import sqlite3
+from contextlib import closing
+from unittest.mock import patch
 import unittest
 import zipfile
 from pathlib import Path
@@ -83,6 +86,58 @@ class IntakeTest(unittest.TestCase):
     MATERIAL = [dict(name="README.md", text="# 小满手帐\n已上线 iOS 版，联系 team@example.com。"),
                 dict(name="docs/roadmap.md", text="下一步做安卓版。")]
 
+    def test_repository_exclusion_and_rescan_before_reading(self):
+        c = self.company()
+        secret = "sk-" + "x" * 25
+        blocked = "OpenCompany-HEAD/tests/test_platforms.py"
+        repo = archive({blocked: "sensitive fixture " + secret,
+                        "README.md": "clean document", "added.md": "pending document",
+                        "notes.txt": TEST_KEY, secret + ".txt": "unsafe name"})
+        with patch("opencompany.library.download", return_value=repo):
+            c.start("接手产品", TEST_KEY, "1", materials=[
+                dict(name="repo", url="https://github.com/danielqingz/OpenCompany")])
+        ask, = self.pending(c)
+        self.assertIn("已从本次导入排除 3 个", ask["detail"])
+        self.assertEqual([d["name"] for d in c.unread()], ["README.md", "added.md"])
+        self.assertFalse(self.calls)
+        # Simulate a staged file changing between intake and CEO approval.
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE materials SET text=? WHERE name='added.md'", ("changed " + secret,))
+        c.decide(ask["id"], True)
+        brief, = self.pending(c)
+        self.assertEqual(brief["kind"], "brief")
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("clean document", self.calls[0]["material"])
+        with closing(sqlite3.connect(self.db)) as db:
+            packed = db.execute("SELECT text FROM intake").fetchall()
+        output = json.dumps([c.snapshot(), self.calls, packed], ensure_ascii=False)
+        for forbidden in (blocked, secret, TEST_KEY, "sensitive fixture", "unsafe name", "added.md"):
+            self.assertNotIn(forbidden, output)
+
+    def test_secret_only_does_not_echo_filename_or_content(self):
+        c = self.company()
+        secret = "sk-" + "p" * 22
+        for name in ("tests/test_platforms.py", secret + ".txt", ".env"):
+            with self.assertRaises(ValueError) as error:
+                c.start("接手产品", TEST_KEY, "1", materials=[upload(name, secret)])
+            self.assertIn("从本次导入排除该文件", str(error.exception))
+            self.assertNotIn(secret, str(error.exception))
+            self.assertIsNone(c.state["run"])
+        self.assertFalse(self.calls)
+
+    def test_changed_key_blocks_staged_piece_before_dispatch(self):
+        c = self.company()
+        key = "temporary-test-credential"
+        c.start("接手产品", TEST_KEY, "1", materials=[upload("notes.txt", key)])
+        ask, = self.pending(c)
+        c.decide(ask["id"], True)
+        c.keys["c1"] = key
+        self.pending(c)
+        self.assertEqual(c.find("intake_1")["status"], "failed")
+        self.assertFalse(self.calls)
+        self.assertFalse(c.state["ledger"])
+        self.assertNotIn(key, json.dumps(c.snapshot()))
+
     def test_material_is_read_once_briefed_and_carried_into_every_task(self):
         c = self.company()
         c.start(mission="把小满手帐做成最好用的手帐应用", key=TEST_KEY, budget="1", materials=self.MATERIAL)
@@ -127,8 +182,11 @@ class IntakeTest(unittest.TestCase):
                     materials=[dict(name="config.py", text="KEY = 'sk-" + "a" * 30 + "'")])
         self.assertIn("config.py", str(error.exception))
         self.assertIsNone(c.state["run"])
-        c.start(mission="接手一个产品", key=TEST_KEY, budget="1", materials=self.MATERIAL)
+        # One suspicious file among others is left out, not a reason to refuse the upload.
+        c.start(mission="接手一个产品", key=TEST_KEY, budget="1",
+                materials=self.MATERIAL + [dict(name="tests/fixture.py", text="KEY = 'sk-" + "a" * 30 + "'")])
         ask, = self.pending(c)
+        self.assertNotIn("fixture.py", json.dumps(c.snapshot(), ensure_ascii=False))
         c.decide(ask["id"], False)
         self.pending(c)
         self.assertEqual(self.calls[0]["task_id"], "plan")

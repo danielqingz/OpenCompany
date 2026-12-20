@@ -175,6 +175,8 @@ Open a desk bubble or **待你决策** to review pending requests. Check the aff
 
 Select text and click **批注选区** to quote a passage. In a running preview, click **批注元素** and pick a control. Add your instructions and choose **退回修改** to send the version and reference back to its author.
 
+After a revision, compare the opening lines and lengths and see what changed for each request. Ask for “only change the first sentence” and the rest is checked character by character. You decide whether the new hook works.
+
 Click **运行应用**, play a round, then approve or request changes. **下载项目 ZIP** exports the HTML, CSS and JavaScript. Inspect generated code before running it outside the preview sandbox. Unzip and open index.html to run locally.
 
 [Rock-paper-scissors example](examples/rock-paper-scissors/)

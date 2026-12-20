@@ -4,7 +4,7 @@ const labels = {
   running:'运行中', paused:'已暂停', waiting:'等待决策', needs_key:'需要 API Key',
   completed:'已完成', failed:'失败', queued:'待执行', done:'已完成', cancelled:'已取消',
   skipped:'已跳过', stopped:'已结束', pending:'待批', approved:'已批准', rejected:'已拒绝',
-  accepted:'已验收', superseded:'已替换', draft:'工作稿', acceptance:'验收',
+  accepted:'已验收', needs_ceo:'待 CEO 判断', superseded:'已替换', draft:'工作稿', acceptance:'验收',
   team:'分工',intake:'资料',brief:'简报',direction:'方向', design:'设计', hire:'招聘', budget:'薪资预算', publish:'发布',
   external_spend:'外部支出', standard:'常规', senior:'资深', idle:'待命', working:'工作中',
   review:'审核中', approval:'等你决定', reserved:'已预留', uncertain:'薪资待确认', settled:'已结算',

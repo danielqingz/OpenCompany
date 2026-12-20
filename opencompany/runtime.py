@@ -20,6 +20,7 @@ from .sample import SAMPLE_GOAL, BUTTONS, sample_response
 from .legacy_sample import sample_response as legacy_response
 from .decisions import affected, communication
 from .continuity import handoff, revision_jobs, change_excerpts
+from .review import checks as text_checks, editorial_report, feedback_items
 from .office import BackOffice
 from .delivery import target, interactive, web_files
 from .library import Library, gather, no_secrets
@@ -379,7 +380,7 @@ class Company(BackOffice, Library):
             pool.append(conn)
         check_text(goal + mission, keys.values())
         docs, skipped = gather(materials) if materials else ([], {})
-        no_secrets(docs, keys.values())
+        docs = no_secrets(docs, skipped, keys.values())
         for c in pool:
             for value in [c["base_url"], *(level["model"] for level in c["tiers"].values())]:
                 check_text(value, keys.values())
@@ -871,6 +872,15 @@ class Company(BackOffice, Library):
         check = self.add_task("复审：" + first["title"][-100:], first["agent"],
                               first["instruction"], [revision["id"]],
                               review=True, round_=0 if ceo else review["revision"]+1)
+        if original.get("final") and not original.get("web"):
+            # Keep the CEO's reference draft even across an intervening legal rewrite.
+            if ceo:
+                revision.update(ceo_source=original["id"], ceo_note=feedback)
+            elif original.get("ceo_source"):
+                revision.update(ceo_source=original["ceo_source"], ceo_note=original["ceo_note"])
+            if revision.get("ceo_source"):
+                check.update(ceo_review=True, feedback=revision["ceo_note"],
+                             instruction="对照退回稿和新稿，逐条说明 CEO 意见落实情况和遗留问题。")
         if original.get("web"):
             revision["web"] = check["web_review"] = True
         if original.get("direct"):
@@ -992,7 +1002,14 @@ class Company(BackOffice, Library):
                            t["id"], amount=shortage, blocking_task=t["id"])
                 pending.add(t["id"])
                 continue
-            c = self.context(t, a, tier)
+            try:
+                c = self.context(t, a, tier)
+            except ValueError as error:
+                if not t.get("intake"):
+                    raise
+                t["status"] = "failed"
+                self.event("failed", str(error), t)
+                continue
             entry = dict(task=t["id"], status="reserved", input=None, output=None, cost=reserve,
                          model=tier.model, at=timestamp(), reservation=reserve,
                          started=time.time(), **(dict(with_tools=True) if tier.tools else {}))
@@ -1017,7 +1034,7 @@ class Company(BackOffice, Library):
         else:
             checks = [t for t in tasks if t["review"] and not t.get("replaced_by")
                       and self.find(t["deps"][0]).get("final")]
-            if (checks and all(t.get("verdict") == "pass" for t in checks)
+            if (checks and all(t.get("verdict") in ("pass", "needs_ceo") for t in checks)
                     and all(t["status"] in ("done", "skipped") for t in tasks)
                     and len(self.state["inbox"]) < MAX_INBOX):
                 # A CEO revision request goes back through the reviewer, then legal again.
@@ -1025,6 +1042,8 @@ class Company(BackOffice, Library):
                 legal = next((self.artifact_for(t)["text"] for t in checks
                               if t["agent"] == "legal" and t is not check), None)
                 final = self.find(check["deps"][0])
+                if check["verdict"] == "needs_ceo":
+                    self.artifact_for(final)["review_status"] = "needs_ceo"
                 concerns = "\n\n".join(f'{t["title"]}：{self.artifact_for(t)["text"][:600]}' for t in tasks
                                        if t.get("reserved") and not t.get("replaced_by"))
                 self.inbox("acceptance", "验收应用" if final.get("web") else "验收最终稿", self.artifact_for(check)["text"],
@@ -1063,6 +1082,16 @@ class Company(BackOffice, Library):
                     teammates=[dict(id=x["id"], name=x["name"], department=x["department"])
                                for x in self.state["agents"]
                                if x["status"] != "removed" and not x.get("office")][:15])
+        if t["review"] and a["id"] != "legal":
+            draft = self.find(t["deps"][0])
+            doc = self.artifact_for(draft)
+            if doc.get("checks"):
+                data["constraint_checks"] = doc["checks"]
+            if t.get("ceo_review"):
+                old = self.artifact_for(self.find(draft["ceo_source"]))
+                data["revision_review"] = dict(before=old["text"], after=doc["text"],
+                                               requests=feedback_items(t["feedback"]))
+                data["dependencies"] = []  # Send the new draft only once.
         if r.get("delivery") == "web":
             data["delivery"] = "offline_web_app"
             data["interactive"] = interactive(r["goal"]) or r.get("baseline", {}).get("interactive", False)
@@ -1125,11 +1154,17 @@ class Company(BackOffice, Library):
         for background in ("earlier_milestones", "memory"):
             if data.get(background) and size() > room:
                 data[background] = []
-        handed = data.get("dependencies") or []
+        pair = data.get("revision_review")
+        handed = [pair["before"], pair["after"]] if pair else data.get("dependencies") or []
         weight = sum(weigh(d) for d in handed)
         if handed and size() > room and weight:
             share = max(0.1, (weight - (size() - room)) / weight) * 0.95
-            data["dependencies"] = [shorten(d, int(len(d) * share)) for d in handed]
+            shorter = [shorten(d, int(len(d) * share)) for d in handed]
+            if pair:
+                pair["before"], pair["after"] = shorter
+                t["partial_review"] = True
+            else:
+                data["dependencies"] = shorter
             data["shortened"] = ("Earlier work was shortened to fit. Work from what is shown and say "
                                  "so if something essential seems to be missing.")
             self.event("shortened", f'前序成果较长，交给{a["name"]}时已截短', t)
@@ -1350,6 +1385,9 @@ class Company(BackOffice, Library):
                 needs_script = interactive(run["goal"]) or run.get("baseline", {}).get("interactive", False)
                 files = web_files(value, self.keys.values(), needs_script)
                 content = "离线 Web 应用" if "files" not in value else label(value.get("artifact") or "离线 Web 应用", 600)
+            elif t.get("ceo_review"):
+                # Incomplete findings are a review limitation, not a reason for another paid call.
+                content = value.get("artifact") if isinstance(value.get("artifact"), str) else ""
             else:
                 content = label(value["artifact"], 18000)
             base = self.state["run"].get("baseline") if t.get("final") else None
@@ -1367,11 +1405,28 @@ class Company(BackOffice, Library):
                 verdict = {"通过": "pass", "退回": "rework", "返工": "rework"}.get(
                     said[2], (said[1] or "").lower()) if said else "pass"
                 unsure = not said
+            if t["review"] and t["agent"] != "legal":
+                draft = self.find(t["deps"][0])
+                doc = self.artifact_for(draft)
+                if t.get("ceo_review") or doc.get("checks"):
+                    old = self.artifact_for(self.find(draft["ceo_source"])) if t.get("ceo_review") else None
+                    content, pending = editorial_report(doc, old, t, value.get("findings"), content, verdict)
+                    if pending or unsure:
+                        verdict, unsure = "needs_ceo", False
             if t.get("final") and not t.get("direct") and not t.get("paired") and not t.get("supersedes") and len(self.state["tasks"]) >= MAX_TASKS:
                 t["status"] = "failed"
                 self.event("review_failed", "任务上限不足以安排最终审核", t)
                 return
             self.artifact(t, content)
+            if t.get("final") and not files:
+                doc = self.artifact_for(t)
+                previous = base["text"] if base else None
+                requirements = text_checks(self.state["run"]["goal"], doc["text"], previous)
+                if t.get("ceo_source"):
+                    old = self.artifact_for(self.find(t["ceo_source"]))
+                    requirements += text_checks(t["ceo_note"], doc["text"], old["text"])
+                if requirements:
+                    doc["checks"] = requirements
             if files:
                 self.state["artifacts"][-1].update(files=files, interactive=needs_script)
             if base:

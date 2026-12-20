@@ -111,12 +111,24 @@ def gather(uploads):
     return docs, skipped
 
 
-def no_secrets(docs, keys=()):
+def no_secrets(docs, skipped, keys=()):
+    """Leave out files that seem to hold a key. Only refuses when nothing else is left."""
+    clean = []
+    keys = tuple(keys)
     for d in docs:
         try:
             check_text(d["text"] + d["name"], keys)
+            clean.append(d)
         except ValueError:
-            raise ValueError(f'{d["name"]} 里有疑似密钥，请删掉后再上传') from None
+            skipped["可能含密钥"] = skipped.get("可能含密钥", 0) + 1
+    if not clean and skipped.get("可能含密钥"):
+        name = docs[0]["name"] if len(docs) == 1 else ""
+        try:
+            check_text(name, keys)
+        except ValueError:
+            name = ""
+        raise ValueError(f"{name or '资料'} 里有疑似密钥。请从本次导入排除该文件，无需删除源码。")
+    return clean
 
 
 def pieces(docs):
@@ -151,6 +163,8 @@ class Library:
             c.executemany("INSERT INTO materials(company, name, text, read) VALUES(?, ?, ?, 0)",
                           [(r["company"], d["name"], d["text"]) for d in docs])
         self.firm["materials"] = self.firm.get("materials", 0) + len(docs)
+        if skipped and skipped.get("可能含密钥"):
+            self.event("materials_excluded", f'已从本次导入排除 {skipped["可能含密钥"]} 个疑似含密钥的文件')
         return self.offer_reading(skipped or {})
 
     def unread(self):
@@ -172,7 +186,11 @@ class Library:
         if left:
             notes.append(f"资料太多，这次先读文档和靠前的 {len(docs) - len(left)} 个文件，其余 {len(left)} 个不读。")
         if skipped:
-            notes.append("已跳过：" + "、".join(f"{reason} {count} 个" for reason, count in skipped.items()) + "。")
+            if skipped.get("可能含密钥"):
+                notes.append(f'已从本次导入排除 {skipped["可能含密钥"]} 个疑似含密钥的文件，无需删除源码。')
+            other = [f"{reason} {count} 个" for reason, count in skipped.items() if reason != "可能含密钥"]
+            if other:
+                notes.append("已跳过：" + "、".join(other) + "。")
         if found:
             notes.append(f'法务发现{"、".join(found)}。阅读时会原文发送给模型平台。')
         return self.inbox("intake", "先读一遍你给的资料？", "\n".join(notes), None,
@@ -181,7 +199,13 @@ class Library:
     def read_material(self):
         """The CEO said yes: one reading task per piece, then one brief the CEO confirms."""
         r = self.state["run"]
-        packed, _ = pieces(self.unread())
+        # Recheck the actual stored files against the current keys before packing.
+        skipped = {}
+        packed, _ = pieces(no_secrets(self.unread(), skipped, self.keys.values()))
+        if skipped:
+            self.event("materials_excluded", f'复查时排除 {skipped["可能含密钥"]} 个疑似含密钥的文件')
+        for piece in packed:
+            check_text(piece, self.keys.values())
         with closing(sqlite3.connect(self.db)) as c, c:
             c.execute("DELETE FROM intake WHERE run=?", (r["id"],))
             c.executemany("INSERT INTO intake(run, n, text) VALUES(?, ?, ?)",
@@ -197,18 +221,24 @@ class Library:
         with closing(sqlite3.connect(self.db)) as c:
             row = c.execute("SELECT text FROM intake WHERE run=? AND n=?",
                             (self.state["run"]["id"], t["intake"])).fetchone()
-        return row[0] if row else ""
+        # Keys may change when an interrupted reading resumes. Check the exact outgoing piece.
+        material = row[0] if row else ""
+        try:
+            check_text(material, self.keys.values())
+        except ValueError:
+            raise ValueError("阅读前复查发现疑似密钥，已阻止发送该批资料") from None
+        return material
 
     def materials(self, uploads):
         """Add material to the company at any time. It is read when the next milestone starts."""
         docs, skipped = gather(uploads)
-        if not docs:
-            raise ValueError("没有可读的文本资料")
         with self.cv:
             r = self.state["run"]
             if not r or r["mode"] == "sample":
                 raise ValueError("请先新建公司")
-            no_secrets(docs, self.keys.values())
+            docs = no_secrets(docs, skipped, self.keys.values())
+            if not docs:
+                raise ValueError("没有可读的文本资料")
             self.take_in(docs, skipped)
             self.event("materials", f"CEO 追加了 {len(docs)} 份资料")
             self.save_firm()
