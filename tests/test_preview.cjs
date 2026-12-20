@@ -23,6 +23,8 @@ async function run(path,language){
   const choose=yes=>nodes[yes?'yes':'no'].click();
   const people=()=>nodes.studio.innerHTML.match(/<title>/g).length;
   assert.equal(document.documentElement.lang,language);
+  assert.match(nodes.credit.textContent,/Jiaqing Zhang.*@danielqingz/);
+  assert.match(nodes.credit.textContent,language==='zh-CN'?/独立发起/:/independent project/);
   assert.equal(nodes.team['aria-current'],'step');
   assert.equal(nodes.no.hidden,true);
   assert.equal(people(),7);

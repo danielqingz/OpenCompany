@@ -1,0 +1,13 @@
+{
+  "format": "opencompany/v1",
+  "title": "论文预审组",
+  "example": "帮我预审摘要『我们用 40 个模拟样本比较两种排序方法。方法 A 平均耗时更短，因此在所有实际场景下都更好。』指出最大的论证漏洞，给出修改稿。",
+  "delivery": "document",
+  "criteria": "每项质疑附原文、理由和可执行修改。区分已有证据和建议补做的实验。改写保留已给数字，不添加引用或结果。",
+  "roles": [
+    {"name": "方法审稿人", "department": "data", "job": "support", "duty": "核对研究对象、对照、指标和结论的适用范围，按影响排序。"},
+    {"name": "反方审稿人", "department": "product", "job": "support", "duty": "给出最能动摇结论的一个替代解释，说明怎样验证。"},
+    {"name": "学术编辑", "department": "ops", "job": "author", "duty": "汇总审稿意见，引用原句并给出一版可替换的修改稿。"},
+    {"name": "证据核查员", "department": "qa", "job": "reviewer", "duty": "逐句对照输入和修改稿，找出杜撰、数字变化和过度推断。"}
+  ]
+}

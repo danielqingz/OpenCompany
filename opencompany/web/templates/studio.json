@@ -1,0 +1,12 @@
+{
+  "format": "opencompany/v1",
+  "title": "小应用工作室",
+  "example": "做一个离线双人计分板应用。双方可以分别加分，支持撤销上一次加分和一键清零，手机上也能用。",
+  "delivery": "web",
+  "criteria": "交付可离线打开的网页。主操作有可见反馈，空状态和重复点击有合理行为，小屏幕也能操作。",
+  "roles": [
+    {"name": "交互设计师", "department": "design", "job": "support", "duty": "用简短状态表说明每个操作如何改变页面，指出最容易误触的位置。"},
+    {"name": "前端开发", "department": "engineering", "job": "author", "duty": "实现完整的离线应用，使用清晰的中文控件和可在手机上操作的布局。"},
+    {"name": "体验测试员", "department": "qa", "job": "reviewer", "duty": "对照源码检查每个操作和边界状态。明确区分代码检查和已实际执行的测试。"}
+  ]
+}

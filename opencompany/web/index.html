@@ -10,6 +10,7 @@
 <script defer src="/flow.js"></script>
 <script defer src="/office.js"></script>
 <script defer src="/app.js"></script>
+<script defer src="/templates.js"></script>
 </head>
 <body>
 <header><nav>
@@ -39,7 +40,14 @@
     <div class="board">
       <div id="studio" class="scene"></div>
       <form id="start">
-        <label for="goal" class="goal-title">今天想让团队做什么？</label>
+        <div class="template-heading">
+          <label for="goal" class="goal-title">今天想让团队做什么？</label>
+          <button type="button" id="browse-teams">公司模板</button>
+        </div>
+        <div id="selected-team" hidden>
+          <button type="button" id="edit-team"></button>
+          <button type="button" id="clear-team">移除模板</button>
+        </div>
         <textarea id="goal" rows="3" placeholder="为我的手帐 App 招募第一批体验用户，写一条小红书招募帖。" required maxlength="4000"></textarea>
         <div id="templates" aria-label="目标模板"></div>
         <div class="models">
@@ -117,6 +125,7 @@
         <p id="totals"></p>
         <progress aria-label="薪资预算使用比例" id="meter" max="1" hidden></progress></div>
       <div class="actions">
+        <button id="share-team" hidden>导出模板</button>
         <button id="pause">暂停</button>
         <div id="resume-keys"></div>
         <button id="resume">继续</button><button id="retry">重试失败任务</button>
@@ -175,6 +184,16 @@
     </div>
   </div>
 </main>
+<dialog id="template-panel" aria-labelledby="template-title">
+  <div class="sheet-head">
+    <h2 id="template-title">公司模板</h2>
+    <button type="button" id="close-template" aria-label="关闭">×</button>
+  </div>
+  <div id="template-body"></div>
+  <p id="template-error" role="alert"></p>
+  <div id="template-actions"></div>
+  <input id="import-team" type="file" accept=".json,application/json" hidden>
+</dialog>
 <dialog id="decision-panel" aria-labelledby="sheet-title">
   <div class="sheet-head">
     <h2 id="sheet-title"></h2>

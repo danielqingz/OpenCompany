@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <sub><a href="README.md">English</a> · 中文</sub>
+  <sub><a href="README.md">English</a> · 中文 · 由 <a href="https://github.com/danielqingz/OpenCompany">Jiaqing Zhang (@danielqingz)</a> 独立发起</sub>
 </p>
 
 <h2 align="center">你的 AI 公司，你当 CEO。</h2>
@@ -24,6 +24,18 @@
 <p align="center">
   <img src="assets/readme/night-office.svg" alt="像素办公室：五位成员各在工位上，两位头顶有气泡，等 CEO 批复" width="960" />
 </p>
+
+## 公司模板
+
+新建时点 **公司模板**，试试下面的示例，或换成自己的目标。每支团队都带着分工和验收标准，选好后点 **使用团队 → 查看分工**，确认后开工。
+
+| 试用团队 | 示例任务 | 审核人会检查什么 |
+| --- | --- | --- |
+| [独立产品首发组 · 5 人](opencompany/web/templates/launch.json) | 用英文 X 帖和中文私信招募 5 位体验者 | 有没有夸大功能，读者是否知道如何参与 |
+| [论文预审组 · 6 人](opencompany/web/templates/research.json) | 找出一段摘要的论证漏洞，给出修改稿 | 有没有改动数字、虚构引用或过度推断 |
+| [小应用工作室 · 5 人](opencompany/web/templates/studio.json) | 做一个能撤销和清零的离线双人计分板 | 空状态、连续点击和手机操作是否合理 |
+
+**分享自己的公司**　在办公室或模板预览里点 **导出模板**，核对公开内容后下载 JSON。朋友从 **公司模板 → 导入 JSON 文件** 打开，按需调整岗位，使用自己的模型和预算。[向社区分享模板](CONTRIBUTING.md#share-a-company-template)。
 
 ## 功能
 
@@ -230,6 +242,12 @@ Alpha 版。界面目前只有中文。
 
 [运行层说明](docs/RUNTIME.md) · [更新日志](CHANGELOG.md) · [路线图](TODO.md)
 
+## 关于这个项目
+
+[danielqingz/OpenCompany](https://github.com/danielqingz/OpenCompany) 是 Jiaqing Zhang 于 [2026 年 12 月](https://github.com/danielqingz/OpenCompany/commit/0b56dfacabecd47916291570eb49690b1d83cba8) 发起的个人开源项目，想探索如何在像素办公室里管理一支 AI 团队。本项目与其他同名产品或组织无关联。列出模型服务商仅为说明兼容性，不代表双方有合作关系或获得了厂商背书。
+
+分享使用体验、截图或录屏时，欢迎附上 [danielqingz/OpenCompany](https://github.com/danielqingz/OpenCompany) 的链接，方便读者找到你演示的项目。
+
 ## 许可证
 
-OpenCompany 以 [MIT 许可证](LICENSE) 开源。
+OpenCompany 以 [MIT 许可证](LICENSE) 开源。软件的所有副本或实质性部分均须保留版权声明和许可声明。附上仓库链接完全自愿。

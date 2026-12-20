@@ -35,6 +35,21 @@ class RouteTest(unittest.TestCase):
         body = response.read()
         return json.loads(body) if path.startswith("/api/") else body
 
+    def test_template_gallery_preview_and_export(self):
+        self.assertIn(b"/templates.js", self.request("/"))
+        self.assertIn(b"import-team", self.request("/templates.js"))
+        path = "/api/company/templates"
+        t = self.request(path)[0]
+        self.assertEqual(self.request(path+"/validate", dict(template=t)), t)
+        self.request(path+"/validate", dict(template=dict(t, connections=[])), expected=409)
+        self.request(path+"/validate", dict(template=t), origin="https://untrusted.example", expected=403)
+        self.request(path+"/"+"0"*32, expected=404)
+        self.request("/api/company/start", dict(template=t, goal="Private goal", budget="1", key="dummy-test-key"))
+        self.company.tick()
+        run = self.company.state["run"]
+        self.assertEqual(self.request(path+"/"+run["id"]), t)
+        self.assertEqual(run["spent"], 0)
+
     def test_legacy_sample_history_without_new_launch(self):
         self.assertIn(b"/app.js", self.request("/"))
         self.assertIn(b"/theme.css", self.request("/"))

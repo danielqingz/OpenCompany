@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .delivery import project_zip
 from .provider import catalog
 from .runtime import Company
+from . import templates
 
 
 if os.name == "nt":
@@ -24,6 +25,7 @@ ROOT = Path(__file__).parent
 FILES = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
          "/theme.css": ("theme.css", "text/css"),
          "/app.js": ("app.js", "application/javascript"),
+         "/templates.js": ("templates.js", "application/javascript"),
          "/office.js": ("office.js", "application/javascript"),
          "/flow.js": ("flow.js", "application/javascript")}
 
@@ -72,6 +74,17 @@ class Handler(BaseHTTPRequestHandler):
         name = self.path.split("?", 1)[0]
         if name == "/api/company":
             return self.reply(200, json.dumps(self.server.company.snapshot()))
+        if name == "/api/company/templates":
+            return self.reply(200, json.dumps(templates.gallery()))
+        share = re.fullmatch(r"/api/company/templates/([0-9a-f]{32})", name)
+        if share:
+            state = self.server.company.history(share[1])
+            if not state:
+                return self.reply(404, '{"error":"未找到这家公司"}')
+            try:
+                return self.reply(200, json.dumps(templates.share_draft(state)))
+            except ValueError as exc:
+                return self.reply(409, json.dumps({"error": str(exc)}))
         if name == "/api/rules":
             return self.reply(200, json.dumps(self.server.company.rules_view()))
         if name == "/api/company/local-models":
@@ -107,7 +120,8 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get("Content-Type") != "application/json"):
             return self.reply(403,'{"error":"只接受本机同源请求"}')
         custom = {"base_url", "model", "input_price", "output_price"}
-        routes = {"/api/company/start": ("start", {"budget"}, {"goal", "mission", "delivery", "materials", "tools", "effort", "key", "staffing", "platform", "office", "connections", "team_size", "confirm_team", "company_name"} | custom),
+        routes = {"/api/company/start": ("start", {"budget"}, {"goal", "mission", "delivery", "materials", "tools", "effort", "template", "key", "staffing", "platform", "office", "connections", "team_size", "confirm_team", "company_name"} | custom),
+                  "/api/company/templates/validate": ("validate_template", {"template"}, set()),
                   "/api/company/materials": ("materials", {"uploads"}, set()),
                   "/api/company/goals": ("goals", set(), {"mission", "goal", "backlog"}),
                   "/api/company/next": ("advance", set(), {"goal", "budget", "delivery", "based_on"}),
@@ -135,9 +149,14 @@ class Handler(BaseHTTPRequestHandler):
                 data["id_"] = data.pop("id")
             if not required <= data.keys() <= required | optional:
                 raise ValueError
-        except (ValueError, UnicodeError):
+        except (ValueError, UnicodeError, RecursionError):
             return self.reply(400, '{"error":"请求格式无效"}')
         try:
+            if method == "validate_template":
+                company = self.server.company
+                with company.cv:
+                    clean = templates.validate(data["template"], company.keys.values())
+                return self.reply(200, json.dumps(clean))
             getattr(self.server.company, method)(**data)
         except ValueError as exc:
             return self.reply(409, json.dumps({"error": str(exc)}))

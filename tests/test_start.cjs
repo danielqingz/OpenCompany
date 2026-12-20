@@ -6,6 +6,9 @@ class Field {
   replaceChildren(...items){this.children=items}
   setAttribute(k,v){this[k]=v}
   focus(){}
+  showModal(){this.open=true}
+  close(){this.open=false}
+  click(){this.onclick?.()}
 }
 const nodes={};
 for(const m of fs.readFileSync('opencompany/web/index.html','utf8').matchAll(/id="([^"]+)"/g))
@@ -88,5 +91,66 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   await flush();
   assert.equal(calls[1][1].effort,'auto');
   assert.equal('team_size' in calls[1][1],false);
+  const team=JSON.parse(fs.readFileSync('opencompany/web/templates/research.json','utf8'));
+  const downloads=[];
+  ctx.downloadFile=(s,name,type)=>downloads.push([JSON.parse(s),name,type]);
+  ctx.request=async(path,payload)=>{
+    if(path==='/templates')return [team];
+    if(path==='/templates/validate')return payload.template;
+    if(path==='/templates/test')return team;
+    if(path==='/start')calls.push([path,payload]);
+    return {run:null};
+  };
+  vm.runInContext(fs.readFileSync('opencompany/web/templates.js','utf8'),ctx);
+  const panel=nodes['template-panel'], body=nodes['template-body'];
+  const press=name=>nodes['template-actions'].children.find(b=>b.textContent===name).onclick();
+  await nodes['browse-teams'].onclick();
+  assert.equal(body.children.length,1);
+  body.children[0].onclick();
+  press('调整模板');
+  await press('预览团队');
+  body.children[0].children[1].onclick();
+  press('下载模板');
+  assert.deepEqual(downloads.pop()[0],team);
+  await nodes['browse-teams'].onclick();
+  body.children[0].onclick();
+  press('使用团队');
+  assert.equal(panel.open,false);
+  assert.equal(nodes.goal.value,'小说工作室');
+  assert.equal(nodes.staffing.value,'6');
+  assert.equal(nodes.delivery.disabled,true);
+  key.value='fake-key-one';
+  row[3].value='fake-key-two';
+  await submit();
+  await flush();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1)[1].template)),team);
+  nodes['clear-team'].onclick();
+  assert.equal(nodes.staffing.value,'');
+  assert.equal(nodes.goal.value,'小说工作室');
+  assert.equal(nodes.delivery.disabled,false);
+
+  vm.runInContext("floorState={s:{run:{id:'test'}}}",ctx);
+  await nodes['share-team'].onclick();
+  await press('预览公开内容');
+  assert.equal(downloads.length,0);
+  press('下载模板');
+  assert.deepEqual(downloads,[[team,'OpenCompany-'+team.title+'.json','application/json']]);
+  nodes.goal.value='';
+  await nodes['browse-teams'].onclick();
+  const file=nodes['import-team'];
+  file.files=[{size:25000}];
+  await file.onchange();
+  assert.match(nodes['template-error'].textContent,/24 KB/);
+  file.files=[{size:1,text:async()=>'{'}];
+  await file.onchange();
+  assert.match(nodes['template-error'].textContent,/JSON/);
+  file.files=[{size:2000,text:async()=>JSON.stringify(downloads[0][0])}];
+  await file.onchange();
+  assert.equal(nodes.goal.value,'');
+  press('使用团队');
+  assert.equal(nodes.goal.value,team.example);
+  nodes['clear-team'].onclick();
+  assert.equal(nodes.goal.value,'');
+  console.log('Templates: preview, launch, export, file import and reset passed');
   console.log('Launch: size, model prices, info, row validation, multi-key submission and clearing passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

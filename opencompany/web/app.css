@@ -281,3 +281,36 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--field);padding:1
   #queue{border-top:none;border-left:1px solid var(--line);position:relative}
   #requests{position:absolute;inset:2.6rem .8rem .8rem;max-height:none;align-content:start;padding:3px}
 }
+
+/* Portable teams */
+.template-heading,#selected-team,#template-actions{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
+#browse-teams,#selected-team button,#share-team{background:transparent;color:var(--teal);font-size:.875rem;padding:.38rem .7rem}
+#selected-team{border:1px solid var(--teal);border-radius:.55rem;background:var(--mint)}
+#selected-team button{border:0;overflow-wrap:anywhere;text-align:left}
+#selected-team #clear-team{color:var(--muted)}
+#template-panel{width:min(34rem,94vw);max-height:88dvh;padding:0 1.2rem;border-radius:1rem;color:var(--ink);background:var(--paper);border:1px solid var(--border);overflow-wrap:anywhere}
+#template-panel::backdrop{background:#06070bbd}
+#template-panel .sheet-head h2{font-size:1rem;color:var(--ink)}
+#close-template{border-radius:50%;width:2rem;height:2rem;padding:0;font-size:1.3rem}
+#template-body,.template-roles{display:grid;gap:.85rem;grid-template-columns:minmax(0,1fr)}
+#template-body .lineitem{padding:0;margin:0;border:none;white-space:pre-wrap;font-size:.9rem}
+#template-body .lineitem p{margin:.2rem 0 0}
+#template-body .template-heading>.with-meta{font-size:1.25rem;font-weight:650}
+#template-body .template-card{display:block;text-align:left;background:var(--field);padding:1rem}
+#template-body .template-card:hover{background:var(--mint);border-color:var(--teal)}
+.template-card>span:last-child{display:block;color:var(--muted);font-size:.86rem;font-weight:400;margin-top:.35rem}
+.team-faces{display:flex;gap:.35rem;margin-bottom:.45rem}
+.team-faces svg{width:2rem;height:2rem}
+.template-seat{display:flex;gap:.85rem;align-items:center}
+.template-fields{display:grid;grid-template-columns:minmax(0,1fr) 7.8rem;gap:.6rem;align-items:end}
+.template-roles .template-fields{grid-template-columns:minmax(0,1fr) 6rem 6rem auto}
+.template-roles .card-body{gap:.5rem;padding:.8rem}
+.template-fields :is(input,select){padding-left:.5rem}
+.template-fields button{padding-inline:.4rem}
+#template-actions{padding:1rem 0;position:sticky;bottom:0;background:var(--paper);justify-content:flex-end}
+#template-error:not(:empty){margin-top:.75rem;color:var(--red)}
+@media(max-width:34rem){
+  .template-roles .template-fields{grid-template-columns:minmax(0,1fr) 6rem}
+  #template-actions button{padding-inline:.55rem;font-size:.86rem}
+  .template-heading .goal-title{font-size:1.08rem}
+}

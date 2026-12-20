@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <sub>English · <a href="README.zh-CN.md">中文</a></sub>
+  <sub>English · <a href="README.zh-CN.md">中文</a> · An independent project by <a href="https://github.com/danielqingz/OpenCompany">Jiaqing Zhang (@danielqingz)</a></sub>
 </p>
 
 <h2 align="center">Your own AI company. You're the CEO.</h2>
@@ -24,6 +24,18 @@
 <p align="center">
   <img src="assets/readme/night-office.svg" alt="A pixel office with five agents at their desks. Two have speech bubbles and are waiting for the CEO." width="960" />
 </p>
+
+## Company templates
+
+Pick **公司模板** on the start screen. Try the example or type your own goal. Each team comes with a division of labor and a checklist for the reviewer.
+
+| Try this team | Example assignment | What the reviewer checks |
+| --- | --- | --- |
+| [Product launch · 5 people](opencompany/web/templates/launch.json) | Recruit five early testers with an English X post and a Chinese DM | Unsupported promises and unclear invitations |
+| [Paper review · 6 people](opencompany/web/templates/research.json) | Challenge an abstract and rewrite its conclusion | Changed numbers, invented references and overclaiming |
+| [App studio · 5 people](opencompany/web/templates/studio.json) | Build an offline scoreboard with undo and reset | Empty states, repeated taps and mobile controls |
+
+**Share your team.** Choose **导出模板** in the office or template preview, review the public fields and download a JSON file. A friend can open **公司模板 → 导入 JSON 文件**, adapt the roles and use their own models and budget. [How to share or contribute a team](CONTRIBUTING.md#share-a-company-template).
 
 ## Features
 
@@ -232,6 +244,12 @@ Needs Python and Node.js 22. Tests use stand-in models and never call a provider
 
 [Runtime guide](docs/RUNTIME.md) · [Changelog](CHANGELOG.md) · [Roadmap](TODO.md)
 
+## About this project
+
+Jiaqing Zhang started [danielqingz/OpenCompany](https://github.com/danielqingz/OpenCompany) in [December 2026](https://github.com/danielqingz/OpenCompany/commit/0b56dfacabecd47916291570eb49690b1d83cba8) as a personal experiment in running an AI team from a pixel office. This project is independent of other products and organizations named OpenCompany. We list model providers to describe compatibility. Inclusion does not imply a partnership or endorsement.
+
+If you share a demo or write about the project, we’d appreciate a link to [danielqingz/OpenCompany](https://github.com/danielqingz/OpenCompany) so readers can find this project.
+
 ## License
 
-OpenCompany is free and open source under the [MIT License](LICENSE).
+OpenCompany is free and open source under the [MIT License](LICENSE). Keep the copyright and permission notices in all copies or substantial portions of the software. Linking back is optional.

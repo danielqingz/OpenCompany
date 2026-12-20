@@ -1,5 +1,17 @@
 # OpenCompany · X 首发手册
 
+## 项目署名
+
+首发帖和录屏片尾建议写全 [danielqingz/OpenCompany](https://github.com/danielqingz/OpenCompany)，让读者能直接找到这个项目。以下两句可按场合选用。
+
+> 我是 Jiaqing Zhang（@danielqingz）。OpenCompany 是我发起的个人开源项目，和其他同名项目没有关联。
+
+> I’m Jiaqing Zhang, the creator of [danielqingz/OpenCompany](https://github.com/danielqingz/OpenCompany). This is a personal open-source project, independent of other projects with the same name.
+
+介绍项目时写清自己做了什么、AI 参与了哪一步。提到模型名称只表示使用或兼容，避免暗示厂商背书。
+
+## 首发受众
+
 **第一批用户** 先找在多个 AI 窗口之间搬运文案、自己还要核对和改稿的独立开发者。展示两个部门同时请示，用户自己选先看哪一份方案。
 
 ## 第一条 · 现在可发，征集需求

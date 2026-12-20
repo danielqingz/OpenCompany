@@ -1,0 +1,12 @@
+{
+  "format": "opencompany/v1",
+  "title": "独立产品首发组",
+  "example": "为 OpenCompany 招募 5 位正在做产品的独立开发者。写一条英文 X 帖和一条中文私信，邀请他们带着自己的首发任务来试用。只交草稿。",
+  "delivery": "document",
+  "criteria": "两条文案分别标明渠道。第一句写具体困扰，结尾只留一个明确邀请。不得编造用户数、节省比例或已上线功能。",
+  "roles": [
+    {"name": "用户研究员", "department": "product", "job": "support", "duty": "选一个最可能回复的人，写出他现在遇到的具体困难。明确标出假设。"},
+    {"name": "增长编辑", "department": "marketing", "job": "author", "duty": "针对每个渠道单独写作，保留产品名和用户提供的链接。"},
+    {"name": "事实核查员", "department": "qa", "job": "reviewer", "duty": "逐条查找缺乏依据的承诺，核对行动邀请是否清楚。"}
+  ]
+}

@@ -25,6 +25,7 @@ from .office import BackOffice
 from .delivery import target, interactive, web_files
 from .library import Library, gather, no_secrets
 from .rules import clean, defaults, prompt, LIMITS, PROCEDURES
+from . import templates
 
 TERMINAL = ("failed", "completed", "stopped")
 
@@ -213,7 +214,8 @@ class Company(BackOffice, Library):
                         None if r.get("auto_size") else r.get("team_size"), r.get("confirm_team"), r.get("company_name") or "OpenCompany",
                         mission=self.firm["mission"], company=r.get("company") or r["id"],
                         earlier=earlier[-3:], tools=bool(r.get("tools")),
-                        effort=r.get("effort_mode", r.get("effort", "high")), delivery=delivery, reuse=reuse)
+                        effort=r.get("effort_mode", r.get("effort", "high")), delivery=delivery, reuse=reuse,
+                        template=r.get("template") if reuse else None)
 
     def conn(self, id_):
         found = next((c for c in self.state["run"]["connections"] if c["id"] == id_), None)
@@ -331,7 +333,7 @@ class Company(BackOffice, Library):
 
     def start(self, goal="", key="", budget=None, staffing="auto", platform="openai", office=False,
               connections=None, team_size=None, confirm_team=None, company_name="", mission="",
-              materials=None, tools=False, effort="high", delivery="auto", **custom):
+              materials=None, tools=False, effort="high", delivery="auto", template=None, **custom):
         # The long-term goal is optional. Without a first milestone the team works on it directly.
         mission = label(mission, 4000) if mission != "" else ""
         goal, budget = label(goal or mission, 4000), money(budget)
@@ -379,6 +381,15 @@ class Company(BackOffice, Library):
                 raise ValueError(f"第 {pos} 个模型，{exc}") from exc
             pool.append(conn)
         check_text(goal + mission, keys.values())
+        if template is not None:
+            template = templates.validate(template, keys.values())
+            size = len(template["roles"]) + 2
+            if team_size not in (None, size) or (staffing == "lean" and size > 5):
+                raise ValueError("团队人数与模板不符")
+            if delivery not in ("auto", template["delivery"]):
+                raise ValueError("交付类型与模板不符")
+            delivery, team_size = template["delivery"], size
+            office = confirm_team = True
         docs, skipped = gather(materials) if materials else ([], {})
         docs = no_secrets(docs, skipped, keys.values())
         for c in pool:
@@ -386,7 +397,7 @@ class Company(BackOffice, Library):
                 check_text(value, keys.values())
         self._start(goal, keys, budget, "live", staffing, pool, office, team_size, confirm_team,
                     company_title(company_name, keys.values()), mission=mission, intake=(docs, skipped), tools=tools,
-                    effort=effort, delivery=delivery)
+                    effort=effort, delivery=delivery, template=template)
 
     def planning(self):
         run = self.state["run"]
@@ -502,7 +513,7 @@ class Company(BackOffice, Library):
 
     def _start(self, goal, keys, budget, mode, staffing, pool, office, team_size, confirm_team,
                company_name="OpenCompany", mission="", company=None, earlier=(), intake=None, tools=False,
-               effort="high", delivery="auto", reuse=None):
+               effort="high", delivery="auto", reuse=None, template=None):
         conn = pool[0]
         with self.cv:
             if self.state["run"] and self.state["run"]["status"] not in TERMINAL:
@@ -529,6 +540,10 @@ class Company(BackOffice, Library):
             if mode != "sample":
                 r = self.state["run"]
                 r.update(delivery=target(goal, delivery), delivery_mode=delivery)
+                if template:
+                    r["template"] = template
+                    if not reuse:
+                        self.find("plan")["use_template"] = True
                 if r["delivery"] == "web":
                     self.find("plan")["web"] = True
                     r["confirm_team"] = True
@@ -537,7 +552,7 @@ class Company(BackOffice, Library):
                 self.save_firm()
                 if effort == "auto":
                     r = self.state["run"]
-                    direct = (not reuse and r["delivery"] != "web" and team_size in (None, 4) and not tools and not self.state["inbox"]
+                    direct = (not reuse and not template and r["delivery"] != "web" and team_size in (None, 4) and not tools and not self.state["inbox"]
                               and not self.firm.get("materials") and not self.firm.get("brief")
                               and short_copy(goal))
                     r.update(effort_mode="auto", auto_size=team_size is None,
@@ -979,6 +994,19 @@ class Company(BackOffice, Library):
                 t.pop("scope_changed", None)
             if t["agent"] in busy or t["id"] in pending or gates.intersection(t["deps"]):
                 continue
+            # Wait for the same privacy and material gates as ordinary planning.
+            # Consume once. A later CEO request to replan goes to the COO.
+            if t.pop("use_template", False):
+                people, jobs = templates.build_team(r["template"], r["connections"])
+                self.state["agents"].extend(people)
+                self.state["tasks"].extend(jobs)
+                t.update(status="done", title="套用公司模板")
+                self.artifact(t, "使用模板 " + r["template"]["title"])
+                self.event("org_created", "模板团队等待确认", t)
+                self.request_team()
+                r["status"] = "waiting"
+                self.save()
+                return None
             if t.get("final") and not self.ready_to_assemble(t):
                 continue
             a = next(a for a in self.state["agents"] if a["id"] == t["agent"])
@@ -1082,6 +1110,14 @@ class Company(BackOffice, Library):
                     teammates=[dict(id=x["id"], name=x["name"], department=x["department"])
                                for x in self.state["agents"]
                                if x["status"] != "removed" and not x.get("office")][:15])
+        if r.get("template") and not t.get("intake"):
+            template = r["template"]
+            t["template_job"] = True
+            data["template_criteria"] = template["criteria"]
+            if t["id"] == "plan":
+                data["suggested_team"] = template["roles"]
+            elif a.get("template_duty"):
+                data["role_brief"] = a["template_duty"]
         if t["review"] and a["id"] != "legal":
             draft = self.find(t["deps"][0])
             doc = self.artifact_for(draft)

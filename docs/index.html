@@ -151,7 +151,7 @@ article:nth-child(odd){border-left:none}
     <div id="draft" hidden></div>
   </div>
   <noscript>This interactive sample needs JavaScript.</noscript>
-  <footer><span id="disclosure"></span><a id="repo" hidden>GitHub</a></footer>
+  <footer><div><span id="disclosure"></span><br><span id="credit"></span></div><a id="repo" hidden>danielqingz/OpenCompany</a></footer>
 </main>
 <script>
 'use strict';
@@ -532,7 +532,8 @@ function draw(focus=false) {
     team:t('Team','组队'),angle:t('Product','产品'),testing:t('Beta','内测'),signoff:t('Review','验收'),
     speaker:t(en,cn),question:t(screen[0],screen[1]),detail:t(screen[2],screen[3]),
     yes:t(screen[4],screen[5]),no:t(screen[6],screen[7]),back:t('Back','上一步'),reset:t('Reset','重来'),
-    disclosure:t('Offline simulation. No calls, payments or posts.','离线模拟，不调用模型、不付款、不发帖。')};
+    disclosure:t('Offline simulation. No calls, payments or posts.','离线模拟，不调用模型、不付款、不发帖。'),
+    credit:t('An independent project by Jiaqing Zhang (@danielqingz).','由 Jiaqing Zhang（@danielqingz）独立发起的个人开源项目。')};
   for(const [id,value] of Object.entries(values))get(id).textContent=value;
   const phase=[0,1,1,2,2,3,4][step];
   ['team','angle','testing','signoff'].forEach((id,i)=>{

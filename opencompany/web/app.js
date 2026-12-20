@@ -38,8 +38,8 @@ function row(title, body) {
 function list(id,items,project,empty) {
   $(id).replaceChildren(...(items.length ? items.map(project) : [elem('p',empty,'muted')]));
 }
-function downloadMarkdown(text, name) {
-  const href=URL.createObjectURL(new Blob([text],{type:'text/markdown;charset=utf-8'}));
+function downloadFile(text, name, type='text/markdown;charset=utf-8') {
+  const href=URL.createObjectURL(new Blob([text],{type}));
   const link=elem('a');
   link.href=href;
   link.download=name;
@@ -186,7 +186,7 @@ function documentView(a, expanded=false, runId, onReady, annotate) {
     };
     d.append(quote);
   }
-  d.append(button('下载文稿',()=>downloadMarkdown(a.text,'OpenCompany-'+a.task+'-v'+(a.version||1)+'.md')));
+  d.append(button('下载文稿',()=>downloadFile(a.text,'OpenCompany-'+a.task+'-v'+(a.version||1)+'.md')));
   return d;
 }
 // Only counts and amounts. Never interpolate project text, prompts, names or IDs.
@@ -209,7 +209,7 @@ function summaryView(s) {
   const d=elem('details','','lineitem');
   const text=projectSummary(s);
   d.append(elem('summary','英文摘要'),elem('small','仅含统计和薪资'),
-           elem('pre',text),button('下载摘要',()=>downloadMarkdown(text,'OpenCompany-summary.md')));
+           elem('pre',text),button('下载摘要',()=>downloadFile(text,'OpenCompany-summary.md')));
   return d;
 }
 function iteratePanel(r,result){
@@ -302,6 +302,7 @@ function decision(i,s) {
   }
   n.setAttribute?.('aria-label',label(i.kind)+'  '+i.title);
   const actions=elem('div','','actions');
+  if((team||final)&&s.run.template)n.append(row(s.run.template.title+' 的验收标准',s.run.template.criteria));
   if(team){
     const duties=elem('div','','duties');
     n.children[1].hidden=true;
@@ -320,7 +321,8 @@ function decision(i,s) {
       icon.innerHTML=PixelOffice.avatar(a.department,s.agents.indexOf(a));
       const text=elem('div',a.name);
       const legal=a.office&&s.run.effort!=='instant';
-      text.append(elem('small',job||(legal?'终审与隐私检查':a.id==='coo'&&!s.run.baseline?'组队与协调':'待命')));
+      const description=job&&a.template_duty?a.template_duty:job;
+      text.append(elem('small',description||(legal?'终审与隐私检查':a.id==='coo'&&!s.run.baseline?'组队与协调':'待命')));
       line.append(icon,text);
       if(!sample){
         // What hiring this member costs: the model's rate for reading and for writing.
@@ -555,12 +557,15 @@ function clearKeys(){for(const a of accounts)a.clear();linkApi.clear();}
 $('add-api').onclick=addAccount;
 addAccount();
 $('link-api').append(linkApi.node);
+let selectedTemplate=null;
 function showStaffing(){
   const size=Number($('staffing').value)||($('effort').value==='instant'?4:6);
-  $('team-hint').textContent='负责人拟定分工，你确认后开工。';
+  $('team-hint').textContent=selectedTemplate?'可在公司模板里调整岗位。':'负责人拟定分工，你确认后开工。';
   const departments=['ops','legal','product','design','engineering','qa','marketing','data','hr'];
-  $('studio').innerHTML=PixelOffice.svg(departments.slice(0,size)
-    .map((department,i)=>({department,name:label(department),activity:i===0?'working':'idle'})),430);
+  const seats=selectedTemplate
+    ? [{department:'ops',name:'运营负责人'},{department:'legal',name:'法务'},...selectedTemplate.roles]
+    : departments.slice(0,size).map(department=>({department,name:label(department)}));
+  $('studio').innerHTML=PixelOffice.svg(seats.map((seat,i)=>({...seat,activity:i===0?'working':'idle'})),430);
 }
 $('staffing').onchange=showStaffing;
 showStaffing();
@@ -789,6 +794,7 @@ function render(s) {
     return;
   }
   const sample=r.mode==='sample', active=!archive&&!closed(r)&&!r.stopping;
+  $('share-team').hidden=sample||s.agents.filter(a=>!['coo','legal'].includes(a.id)&&a.status!=='removed').length<2;
   const retry=!archive && r.status==='failed' && !r.halted &&
     s.tasks.some(t=>t.retryable) && s.tasks.every(t=>t.status!=='failed'||t.retryable);
   $('mode').className=r.stopping?'paused':r.status;
@@ -960,7 +966,10 @@ const EFFORTS={
   high:'最多返工 2 轮，法务终审。'
 };
 const effort=()=>$('effort').value||'auto';
-$('effort').oninput=()=>{showStaffing();$('effort-hint').textContent=EFFORTS[effort()];};
+$('effort').oninput=()=>{
+  showStaffing();
+  $('effort-hint').textContent=EFFORTS[selectedTemplate&&effort()==='auto'?'medium':effort()];
+};
 $('effort').oninput();
 const templates=[
   ['产品发布','为手帐 App「日笺」写一条招募首批 30 位体验用户的小红书帖子，突出每天用一张照片记录心情。只写草稿。'],
@@ -1005,6 +1014,7 @@ $('start').onsubmit=async e=>{
     budget:$('budget').value.trim(),office:true,confirm_team:true,connections};
   if($('staffing').value)fields.team_size=Number($('staffing').value);
   else if(effort()!=='auto')fields.team_size=effort()==='instant'?4:6;
+  if(selectedTemplate)fields.template=selectedTemplate;
   if(!fields.mission){$('goal').focus();return;}
   for(const [i,c] of connections.entries()){
     const p=platforms[c.platform];
@@ -1013,7 +1023,8 @@ $('start').onsubmit=async e=>{
     if(error){$('feedback').textContent='第 '+(i+1)+' 个模型，'+error;accounts[i].node.scrollIntoView?.({block:'center'});return;}
   }
   const names=accounts.map((a,i)=>a.name()+'  '+connections[i].model);
-  if(!confirm('用 '+names[0]+' 生成分工？\n薪资预算 $'+fields.budget+
+  const question=selectedTemplate?'用「'+selectedTemplate.title+'」查看分工？\n模型：'+names[0]:'用 '+names[0]+' 生成分工？';
+  if(!confirm(question+'\n薪资预算 $'+fields.budget+
     (names.length>1?'\n其他模型：'+names.slice(1).join('、'):'')))return;
   const materials=await handoverUploads();
   if(materials.length)fields.materials=materials;
@@ -1059,7 +1070,11 @@ function navigate(id='',start=false){
   snapshot='';
   refresh();
 }
-$('new').onclick=()=>{$('company-name').value=$('goal').value=$('milestone').value='';navigate('',true);};
+$('new').onclick=()=>{
+  if(selectedTemplate)$('clear-team').onclick();
+  $('company-name').value=$('goal').value=$('milestone').value='';
+  navigate('',true);
+};
 $('back').onclick=()=>navigate();
 $('history-toggle').onclick=async()=>{
   if(archive){navigate();return;}
