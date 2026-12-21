@@ -64,6 +64,7 @@ class StressTest(unittest.TestCase):
         c.RETRY_WAIT = 0  # No real waiting between automatic retries in a test.
         c.start(GOAL, TEST_KEY, "20", office=True, effort=rng.choice(["instant", "medium", "high"]))
         retries = 0
+        manual_failures = 0
         for _ in range(400):
             while c.tick():
                 pass
@@ -76,6 +77,11 @@ class StressTest(unittest.TestCase):
                 c.decide(item["id"], approve, "" if approve else "请改短一些")
             elif r["status"] == "failed" and not r.get("halted") and retries < 6:
                 retries += 1
+                uncertain = {e["attempt_id"] for e in c.state["ledger"] if e["status"] == "uncertain"}
+                # A deliberately withheld resend is a billing decision. Count other
+                # failures separately, including simultaneous failures on another desk.
+                if any(t.get("attempt_id") not in uncertain for t in c.state["tasks"] if t["status"] == "failed"):
+                    manual_failures += 1
                 c.control("retry", TEST_KEY)
             elif r["status"] in TERMINAL:
                 break
@@ -86,17 +92,19 @@ class StressTest(unittest.TestCase):
         if r["status"] != "completed":
             last = [e["detail"] for e in c.state["events"] if e["kind"] == "failed"]
             self.assertTrue(last and len(last[-1]) > 8, f"seed {seed} stopped without a reason")
-        return r["status"], retries
+        return r["status"], retries, manual_failures
 
     def test_misbehaving_models_never_hang_a_company(self):
         with TemporaryDirectory() as root, contextlib.redirect_stderr(io.StringIO()) as noise:
             results = [self.run_one(Path(root), seed) for seed in range(RUNS)]
         self.assertNotIn("Traceback", noise.getvalue())  # No internal error was needed to survive.
-        done = sum(status == "completed" for status, _ in results)
-        unaided = sum(status == "completed" and not retries for status, retries in results)
+        done = sum(status == "completed" for status, _, _ in results)
+        unaided = sum(status == "completed" and not retries for status, retries, _ in results)
         print(f"stress: {done}/{RUNS} reached sign-off, {unaided} without a manual retry")
         self.assertEqual(done, RUNS)
-        self.assertGreaterEqual(unaided, RUNS * 0.85)
+        automatic = sum(not failures for _, _, failures in results)
+        print(f"stress: {automatic}/{RUNS} without manual intervention outside uncertain billing")
+        self.assertGreaterEqual(automatic, RUNS * 0.85)
 
 
 if __name__ == "__main__":

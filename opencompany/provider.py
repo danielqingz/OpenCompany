@@ -244,7 +244,10 @@ class Adapter:
         req = urllib.request.Request(self.base_url + route, json.dumps(body).encode(),
                                      {"Content-Type": "application/json", **self.headers()})
         try:
-            with urllib.request.build_opener(NoRedirect()).open(req, timeout=90) as response:
+            # CPU-only inference can legitimately take longer than a cloud round trip.
+            # Keep this below the scheduler's five-minute watchdog.
+            timeout = 240 if self.base_url.startswith("http://") else 90
+            with urllib.request.build_opener(NoRedirect()).open(req, timeout=timeout) as response:
                 return json.loads(response.read(2_000_000))
         except urllib.error.HTTPError as error:
             if 400 <= error.code < 500:  # Rejected before any generation: key, model or request.

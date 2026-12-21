@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import unittest
+import threading
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -113,7 +114,7 @@ class GuardTest(unittest.TestCase):
         self.assertTrue(any(x.startswith("再拆一层：活动定位") for x in titles))
         self.assertFalse(any(x.startswith("再拆一层：再拆一层") for x in titles))
 
-    def test_rate_limits_and_dropped_connections_are_retried_after_a_wait(self):
+    def test_rate_limit_is_safe_to_retry_but_ambiguous_billing_requires_confirmation(self):
         faults = iter([NoGeneration("平台拒绝了请求（429）：rate limited"), TimeoutError("dropped"), None])
         def call(tier, instructions, raw):
             fault = next(faults)
@@ -130,8 +131,10 @@ class GuardTest(unittest.TestCase):
         c.find("plan")["wait_until"] = 0
         c.tick()                                         # The connection drops: the reservation stays held.
         self.assertEqual(c.state["ledger"][-1]["status"], "uncertain")
-        self.assertIn("30 秒后自动再试（第 2 次）", c.state["events"][-1]["detail"])
-        c.find("plan")["wait_until"] = 0
+        self.assertIn("可能已计费", c.state["events"][-1]["detail"])
+        self.assertFalse(c.tick())
+        self.assertEqual(len(c.state["ledger"]), 2)
+        self.retry(c)
         c.tick()
         self.assertEqual(c.find("plan")["status"], "done")
         self.assertEqual(c.state["run"]["held"], c.state["ledger"][1]["reservation"])
@@ -148,6 +151,15 @@ class GuardTest(unittest.TestCase):
         with c.cv:
             work = c.prepare()  # Dispatched. The platform has not answered.
         entry = work[3]
+        started, release = threading.Event(), threading.Event()
+        def slow(*args):
+            started.set()
+            release.wait(10)
+            return work[-1](*args)
+        thread = threading.Thread(target=c.execute, args=((*work[:-1], slow),))
+        thread.start()
+        self.addCleanup(release.set)
+        self.assertTrue(started.wait(3))
         self.assertEqual(c.find("brief")["status"], "running")
         with c.cv:
             c.watch(entry["started"] + 60)
@@ -164,7 +176,10 @@ class GuardTest(unittest.TestCase):
         self.assertEqual((entry["status"], held), ("uncertain", entry["reservation"]))
         # The answer arrives after all. It is paid for and not used.
         spent = c.state["run"]["spent"]
-        c.execute(work)
+        self.assertFalse(c.execute(work))  # A second worker must not send it again.
+        release.set()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
         self.assertEqual((entry["status"], c.state["run"]["held"]), ("settled", 0))
         self.assertGreater(c.state["run"]["spent"], spent)
         self.assertEqual(c.find("brief")["status"], "failed")

@@ -31,7 +31,7 @@ class AutoTest(unittest.TestCase):
             full["tasks"][-1]["agent"] = "pr"
             return full, 400, 200
         if item["review"]:
-            return dict(artifact="核对日期", verdict="rework" if item["task_id"] == "check" else "pass"), 200, 50
+            return dict(artifact="核对日期", verdict="rework" if item["task_id"] == "check" and not item.get("previous_release") else "pass"), 200, 50
         return dict(artifact="See you Friday!" if item.get("accepted_text") else "Closed tomorrow.", action=dict(kind="hire")), 200, 50
 
     def decide(self, kind, comment=""):
@@ -103,6 +103,31 @@ class AutoTest(unittest.TestCase):
         for goal in [GOAL, "开发手帐 app", "翻译合同", "分析竞品并写一条标语", "写三版标题",
                      "Write a tweet and a report", "Draft a legal email", "润色论文", "写一条推文并发布"]:
             self.assertFalse(short_copy(goal), goal)
+
+    def test_short_copy_uses_scope_not_punctuation(self):
+        url = "https://example.com/launch-2026"
+        for goal in ("写一条 X 首发文案，并附上仓库链接：" + url + "，不对外发布。",
+                     "写一条小红书文案，语气轻松、自然，面向开发者。",
+                     "写一条 2026 年咖啡和甜品的推文。\n不超过 280 字符。",
+                     "Write a warm and friendly post and include the exact URL " + url + ". Do not publish.",
+                     "Draft a short email and do not send it."):
+            self.assertTrue(short_copy(goal), goal)
+        for goal in ("阅读 " + url + " 后写一条推文", "写一条推文，参考链接：" + url, "写一条推文，附上链接 " + url + " 并发送",
+                     "写一条推文和一封邮件", "写一条推文\n再写一篇文章", "写一条 750 字的长帖",
+                     "写一条推文，先研究对手", "写一条推文并投放", "写一条推文和海报",
+                     "Write a tweet and create a logo", "Write a post of 1000 words"):
+            self.assertFalse(short_copy(goal), goal)
+
+    def test_recheck_scope_on_continuation(self):
+        self.c.start(self.goal, TEST_KEY, "5", effort="auto", mission="经营咖啡店")
+        self.decide("team")
+        self.decide("acceptance")
+        self.c.advance("补上隐私条款和法律风险说明", based_on=self.c.state["run"]["id"])
+        self.assertEqual(self.c.state["run"]["effort"], "medium")
+        self.assertFalse(self.c.find("deliver").get("direct"))
+        self.decide("team")
+        self.decide("acceptance")
+        self.assertEqual(self.calls[-1][0]["role"], "法务")
 
     def test_goal_change_before_confirmation(self):
         self.c.start(self.goal, TEST_KEY, "5", effort="auto")

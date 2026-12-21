@@ -165,28 +165,111 @@ function appView(a,runId,onReady,annotate){
   box.append(bar,stage,code);
   return box;
 }
-function documentView(a, expanded=false, runId, onReady, annotate) {
+function deliveryBill(bill){
+  const box=elem('details','','delivery-bill');
+  box.append(elem('summary','本版 '+usd(bill.settled)+(bill.uncertain?'　待确认 '+usd(bill.uncertain):'')));
+  for(const [field,name] of Object.entries({preparation:'前期工作',writing:'交付',review:'审核',legal:'法务',reserved:'预留'})){
+    if(bill[field])box.append(withMeta(name,usd(bill[field])));
+  }
+  box.append(withMeta('调用次数',String(bill.calls)));
+  return box;
+}
+function copyDraft(text, preview, comparison){
+  let timer;
+  const copy=button('复制文稿',async()=>{
+    if(copy.disabled)return;
+    if(timer)clearTimeout(timer);
+    copy.disabled=true;
+    try{
+      await navigator.clipboard.writeText(text);
+      copy.textContent='已复制';
+      copy.className='copy-draft copied';
+    }catch{
+      // Native webviews may deny clipboard access. Leave the real text selected for Cmd/Ctrl+C.
+      const selection=window.getSelection();
+      if(selection?.selectAllChildren){
+        selection.selectAllChildren(comparison?.open && comparison.currentText || preview);
+        copy.textContent='已选中，请手动复制';
+      }else copy.textContent='请手动复制';
+      copy.className='copy-draft manual';
+    }finally{
+      copy.disabled=false;
+      timer=setTimeout(()=>{copy.textContent='复制文稿';copy.className='copy-draft';},2200);
+    }
+  },'copy-draft');
+  copy.setAttribute('aria-live','polite');
+  return copy;
+}
+
+function previousDraft(s,a){
+  if(!a||a.files)return;
+  const prior=a.supersedes && s.artifacts.find(old=>old.task===a.supersedes);
+  return prior || s.run.baseline;
+}
+
+// Linear, bounded even for long manuscripts. Mark the range from first to last change.
+function changedRange(before,after){
+  const a=Array.from(before), b=Array.from(after), limit=Math.min(a.length,b.length);
+  let left=0,right=0;
+  while(left<limit && a[left]===b[left])left++;
+  while(right<limit-left && a[a.length-1-right]===b[b.length-1-right])right++;
+  return [a.slice(0,left).join(''),a.slice(left,a.length-right).join(''),
+          b.slice(left,b.length-right).join(''),a.slice(a.length-right).join('')];
+}
+function draftComparison(old,current){
+  const details=elem('details','','draft-comparison');
+  details.append(elem('summary','对比 v'+old.version+' 与 v'+current.version));
+  if(old.text===current.text){
+    details.append(elem('p','正文未变'));
+    return details;
+  }
+  const [start,removed,added,end]=changedRange(old.text,current.text);
+  const pair=elem('div','','draft-pair');
+  for(const [version,change,kind] of [[old.version,removed,'del'],[current.version,added,'ins']]){
+    const column=elem('div'), body=elem('pre');
+    body.append(start,elem(kind,change),end);
+    column.append(elem('small','v'+version),body);
+    pair.append(column);
+    if(kind==='ins')details.currentText=body;
+  }
+  details.append(pair);
+  details.ontoggle=()=>{
+    if(!details.open)return;
+    for(const column of pair.children){
+      const pre=column.children[1], mark=pre.querySelector('del,ins');
+      pre.scrollTop=Math.max(0,mark.offsetTop-pre.clientHeight/3);
+    }
+  };
+  return details;
+}
+function documentView(a, expanded=false, runId, onReady, annotate, previous) {
   const d=elem(expanded?'div':'details','','lineitem');
   const heading=elem(expanded?'strong':'summary');
   heading.append(withMeta(a.title,'v'+(a.version||1)+'  '+label(a.review_status)));
+  d.append(heading);
+  if(a.costs)d.append(deliveryBill(a.costs));
   if(a.files){
-    d.append(heading,appView(a,runId,onReady,annotate),elem('p',a.text,'muted'));
+    d.append(appView(a,runId,onReady,annotate),elem('p',a.text,'muted'));
     return d;
   }
+  const comparison=previous && draftComparison(previous,a);
+  if(comparison)d.append(comparison);
   const text=elem('pre',a.text);
-  d.append(heading,text);
+  d.append(text);
   if(annotate){
     let selection='';
     const quote=button('批注选区',()=>annotate('原文',selection),'annotate');
     quote.disabled=true;
-    text.onmouseup=text.onkeyup=text.ontouchend=()=>{
-      const range=window.getSelection();
-      selection=range&&text.contains(range.anchorNode)&&text.contains(range.focusNode)?range.toString().trim():'';
-      quote.disabled=!selection;
-    };
+    for(const area of [text,comparison?.currentText].filter(Boolean)){
+      area.onmouseup=area.onkeyup=area.ontouchend=()=>{
+        const range=window.getSelection();
+        selection=range&&area.contains(range.anchorNode)&&area.contains(range.focusNode)?range.toString().trim():'';
+        quote.disabled=!selection;
+      };
+    }
     d.append(quote);
   }
-  d.append(button('下载文稿',()=>downloadFile(a.text,'OpenCompany-'+a.task+'-v'+(a.version||1)+'.md')));
+  d.append(copyDraft(a.text,text,comparison),button('下载文稿',()=>downloadFile(a.text,'OpenCompany-'+a.task+'-v'+(a.version||1)+'.md')));
   return d;
 }
 // Only counts and amounts. Never interpolate project text, prompts, names or IDs.
@@ -274,7 +357,13 @@ function renderQueue(s,pending){
   const key=JSON.stringify(pending);
   if(list.token===key)return;
   list.token=key;
-  list.replaceChildren(...pending.map(i=>queueCard(i,s)));
+  const arrivals=new Set(pending.map(i=>i.id));
+  list.replaceChildren(...pending.map(i=>{
+    const card=queueCard(i,s);
+    if(list.seen && !list.seen.has(i.id))card.className+=' arriving';
+    return card;
+  }));
+  list.seen=arrivals;
 }
 function decision(i,s) {
   const sample=s.run.mode==='sample';
@@ -348,17 +437,20 @@ function decision(i,s) {
     if(s.run.delivery==='web')n.append(elem('strong','交付离线 Web 应用和源码'));
     n.append(duties);
   }else if(source){
-    if(final&&source.changes&&s.run.baseline)n.append(compareRelease(s.run,source));
-    if(web){
-      const review=elem('details','','web-review');
-      review.append(elem('summary','审核意见'),elem('pre',detail));
+    if(web&&source.changes&&s.run.baseline)n.append(compareRelease(s.run,source));
+    if(web || (final&&!sample&&detail)){
+      const review=elem('details','','review-notes');
+      const needsAttention=source.review_status==='needs_ceo'||!!i.concerns;
+      review.open=needsAttention;
+      if(needsAttention)review.className+=' attention';
+      review.append(elem('summary',needsAttention?'待核对':'审核意见'),elem('pre',detail));
       n.children[1].hidden=true;
       n.append(review);
     }
     n.append(documentView(source,final,s.run.id,ok=>{
       ready=ok;
       actions.children[0].disabled=!ok;
-    },final&&!sample?annotate:null));
+    },final&&!sample?annotate:null,final&&!sample?previousDraft(s,source):null));
   }
   if(journal&&i.kind==='design'){
     const compare=elem('div','','notebooks');
@@ -795,8 +887,29 @@ function render(s) {
   }
   const sample=r.mode==='sample', active=!archive&&!closed(r)&&!r.stopping;
   $('share-team').hidden=sample||s.agents.filter(a=>!['coo','legal'].includes(a.id)&&a.status!=='removed').length<2;
-  const retry=!archive && r.status==='failed' && !r.halted &&
-    s.tasks.some(t=>t.retryable) && s.tasks.every(t=>t.status!=='failed'||t.retryable);
+  const failures=s.tasks.filter(t=>t.status==='failed'&&t.retryable&&!t.replaced_by);
+  const retry=!archive && r.status==='failed' && !r.halted && failures.length>0;
+  const select=$('retry-task');
+  select.hidden=!retry||failures.length<2;
+  const taskToken=JSON.stringify([r.id,failures.map(t=>[t.id,t.attempt_id])]);
+  if(select.token!==taskToken){
+    select.token=taskToken;
+    select.replaceChildren(...failures.map(t=>{
+      const option=elem('option',t.title);
+      option.value=t.id;
+      return option;
+    }));
+    select.value=failures[0]?.id||'';
+  }
+  if(retry){
+    select.onchange=()=>{
+      const task=failures.find(t=>t.id===select.value);
+      $('retry').textContent=task?.review?(task.agent==='legal'?'重试法务审核':'重试审核'):'重试任务';
+      $('retry').title=task?.title||'';
+      $('retry').targetTask=task;
+    };
+    select.onchange();
+  }
   $('mode').className=r.stopping?'paused':r.status;
   $('mode').textContent=[archive&&'只读',sample&&'离线示例',r.stopping?'等待结算':label(r.status)].filter(Boolean).join('  ');
   $('run-name').textContent=companyName(r);
@@ -842,8 +955,8 @@ function render(s) {
   renderQueue(s,pending);
   const result=s.artifacts.find(a=>a.task===r.accepted);
   $('result-panel').hidden=!result;
-  $('result').replaceChildren(...(result?[documentView(result,true,r.id),summaryView(s)]:[]));
-  if(result&&!sample&&result.changes&&r.baseline)$('result').append(compareRelease(r,result));
+  $('result').replaceChildren(...(result?[documentView(result,true,r.id,null,null,sample?null:previousDraft(s,result)),summaryView(s)]:[]));
+  if(result?.files&&!sample&&result.changes&&r.baseline)$('result').append(compareRelease(r,result));
   if(result&&!sample&&!archive)$('result').append(iteratePanel(r,result));
   if(result&&!result.files&&!archive&&!sample&&!r.delivery&&/app|网站|网页|应用|游戏/i.test(r.goal)){
     $('result').append(button('继续开发 Web 应用',()=>{
@@ -1048,8 +1161,15 @@ $('stop').onclick=()=>{
   if(confirm('结束后将停止派发，保留已有成果。在途调用仍会结算。'))action('/control',{action:'stop'});
 };
 for(const name of ['retry','resume'])$(name).onclick=()=>{
-  if(name==='retry'&&!confirm('重试会再付一次薪资。原来未确认的那笔仍会保留。'))return;
   const body={action:name}, keys={};
+  if(name==='retry'){
+    const task=$('retry').targetTask, state=floorState?.s;
+    if(!task||!state||busy)return;
+    const held=state.ledger.some(e=>e.task===task.id&&e.status==='uncertain');
+    const warning=held?'旧请求可能已计费，预留金额仍会保留。':'';
+    if(!confirm('重试「'+task.title+'」？'+(task.review?'保留原稿。':'')+warning+'新请求可能产生费用。'))return;
+    Object.assign(body,{run_id:state.run.id,task_id:task.id,attempt_id:task.attempt_id});
+  }
   for(const field of $('resume-keys').children){
     const box=field.children[0], value=box.value.trim();
     box.value='';

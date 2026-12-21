@@ -20,12 +20,14 @@ from .sample import SAMPLE_GOAL, BUTTONS, sample_response
 from .legacy_sample import sample_response as legacy_response
 from .decisions import affected, communication
 from .continuity import handoff, revision_jobs, change_excerpts
-from .review import checks as text_checks, editorial_report, feedback_items
+from .review import (checks as text_checks, editorial_report, feedback_items, opening_edit,
+                     quality_notes, review_echo, split_first)
 from .office import BackOffice
 from .delivery import target, interactive, web_files
 from .library import Library, gather, no_secrets
 from .rules import clean, defaults, prompt, LIMITS, PROCEDURES
 from . import templates
+from .accounting import delivery_costs
 
 TERMINAL = ("failed", "completed", "stopped")
 
@@ -42,7 +44,7 @@ class Company(BackOffice, Library):
     MAX_CONCURRENT = 3
     # A member who has heard nothing from the platform for this long is reported, then released.
     SLOW, STUCK, STUCK_WITH_TOOLS = 120, 300, 900
-    # Rate limits and dropped connections usually pass. Try again by itself, a little later each time.
+    # Retry only known pre-generation failures. Never replay an ambiguous billable call.
     NETWORK_RETRIES, RETRY_WAIT = 2, 15
 
     def __init__(self, db, provider=connect, *, background=True):
@@ -77,8 +79,10 @@ class Company(BackOffice, Library):
                     r["status"] = "running"
             else:
                 r["status"] = "needs_key"
+            interrupted = []
             for t in self.state["tasks"]:
                 if t["status"] == "running":
+                    interrupted.append(t)
                     t.update(status="failed", retryable=True)
                     self.event("interrupted", f'{t["title"]} 中断，费用继续保留，不自动重跑。', t)
             for a in self.state["agents"]:
@@ -87,18 +91,23 @@ class Company(BackOffice, Library):
             for entry in self.state["ledger"]:
                 if entry["status"] == "reserved":
                     entry["status"] = "uncertain"
+            if (interrupted and all(t["review"] for t in interrupted)
+                    and not any(t["status"] == "queued" for t in self.state["tasks"])
+                    and not any(i["status"] == "pending" for i in self.state["inbox"])):
+                r["status"] = "failed"  # The retry form collects any missing keys directly.
             if r.get("stopping") and not any(job["status"] == "running" for job in self.state["tasks"]):
                 self.stop()
             self.save()
         if background:
             threading.Thread(target=self.worker, daemon=True).start()
 
-    def save(self):
+    def save(self, state=None):
+        state = self.state if state is None else state
         # Each transition updates all views and its audit trail in one SQLite transaction.
         with closing(sqlite3.connect(self.db)) as c, c:
             c.execute("""INSERT INTO runs(id,state) VALUES(?,?) ON CONFLICT(id)
                          DO UPDATE SET state=excluded.state""",
-                      (self.state["run"]["id"], json.dumps(self.state, ensure_ascii=False)))
+                      (state["run"]["id"], json.dumps(state, ensure_ascii=False)))
 
     def event(self, kind, detail, t=None, **data):
         self.state["events"].append(dict(kind=kind, detail=detail, at=timestamp(),
@@ -121,7 +130,7 @@ class Company(BackOffice, Library):
                 if gated and s["run"]["mode"] == "live":
                     item["reserve"] = sum(self.reservation(t, members[t["agent"]]) for t in gated)
             s["firm"] = copy.deepcopy(self.firm)
-            return s
+            return delivery_costs(s)
 
     # A company outlives its milestones. Each milestone is one run: plan, work, deliver, sign-off.
 
@@ -273,11 +282,17 @@ class Company(BackOffice, Library):
                 if (origin["platform"], origin["base_url"]) == (c["platform"], c["base_url"]):
                     self.keys[c["id"]] = self.keys[source]
 
+    def _load_run(self, run_id):
+        with closing(sqlite3.connect(self.db)) as c:
+            row = c.execute("SELECT state FROM runs WHERE id=?", (run_id,)).fetchone()
+        return json.loads(row[0]) if row else None
+
     def history(self, run_id=None):
+        if run_id:
+            with self.cv:
+                saved = self._load_run(run_id)
+                return delivery_costs(saved) if saved else None
         with self.cv, closing(sqlite3.connect(self.db)) as c:
-            if run_id:
-                row = c.execute("SELECT state FROM runs WHERE id=?", (run_id,)).fetchone()
-                return json.loads(row[0]) if row else None
             return [dict(id=k, goal=g, status=v, opened=d, company_name=n, company=f) for k, g, v, d, n, f in c.execute(
                 """SELECT id,json_extract(state,'$.run.goal'),json_extract(state,'$.run.status'),
                    json_extract(state,'$.run.opened'),json_extract(state,'$.run.company_name'),
@@ -570,7 +585,8 @@ class Company(BackOffice, Library):
                         plan.update(title="沿用原团队", status="done")
                         jobs = revision_jobs(writer, reviewer, r["delivery"] == "web")
                         r["team_size"] = len(roster)
-                        if base["direct"]:
+                        if (base["direct"] and short_copy(goal, edit=True) and not tools
+                                and not self.firm.get("materials") and not self.firm.get("brief")):
                             r.update(effort="instant", team_size=len(roster))
                             for t in [plan, *jobs]:
                                 t["direct"] = True
@@ -583,23 +599,42 @@ class Company(BackOffice, Library):
             self.save()
             self.cv.notify_all()
 
-    def control(self, action, key=None, keys=None):
+    def control(self, action, key=None, keys=None, run_id=None, task_id=None, attempt_id=None):
         with self.cv:
             r = self.state["run"]
             if not r or r.get("halted") or r.get("stopping"):
                 raise ValueError("没有可控制的项目")
-            if action == "retry" and r["status"] == "failed":
+            if run_id is not None and run_id != r["id"]:
+                raise ValueError("项目已切换，请刷新")
+            if action == "retry":
+                if r["status"] != "failed":
+                    raise ValueError("项目已恢复或重试已失效")
                 retries = [t for t in self.state["tasks"] if t["status"] == "failed"]
+                if task_id is not None:
+                    retries = [t for t in retries if t["id"] == task_id]
+                    if (not run_id or not retries or retries[0].get("attempt_id") != attempt_id
+                            or retries[0].get("replaced_by")):
+                        raise ValueError("这次重试已失效，请刷新")
+                elif attempt_id is not None:
+                    raise ValueError("请指定要恢复的任务")
                 if not retries or not all(t.get("retryable") for t in retries):
                     raise ValueError("该项目不能重试")
                 self.load_keys(key, keys)
                 if not self.ready():
                     raise ValueError("请输入 API Key")
-                for t in self.state["tasks"]:
-                    if t in retries or t.get("blocked"):
-                        t.update(status="queued", blocked=False, retryable=False)
+                for t in retries:
+                    t.update(status="queued", blocked=False, retryable=False)
+                    t.pop("wait_until", None)
+                    self.event("retry", "CEO 授权重试「" + t["title"] + "」，保留原费用记录", t)
+                # Only reopen dependants whose other blockers are cleared.
+                while True:
+                    blocked = [t for t in self.state["tasks"] if t.get("blocked") and all(
+                        self.find(dep)["status"] not in ("failed", "cancelled") for dep in t["deps"])]
+                    if not blocked:
+                        break
+                    for t in blocked:
+                        t.update(status="queued", blocked=False)
                 r["status"] = "running"
-                self.event("retry", "CEO 授权重新派发失败任务，原费用记录保留")
             elif r["status"] in TERMINAL:
                 raise ValueError("没有可控制的项目")
             elif action == "stop":
@@ -1038,7 +1073,9 @@ class Company(BackOffice, Library):
                 t["status"] = "failed"
                 self.event("failed", str(error), t)
                 continue
-            entry = dict(task=t["id"], status="reserved", input=None, output=None, cost=reserve,
+            t["attempt_id"] = uuid4().hex
+            entry = dict(task=t["id"], run_id=r["id"], attempt_id=t["attempt_id"],
+                         status="reserved", input=None, output=None, cost=reserve,
                          model=tier.model, at=timestamp(), reservation=reserve,
                          started=time.time(), **(dict(with_tools=True) if tier.tools else {}))
             self.state["ledger"].append(entry)
@@ -1070,7 +1107,7 @@ class Company(BackOffice, Library):
                 legal = next((self.artifact_for(t)["text"] for t in checks
                               if t["agent"] == "legal" and t is not check), None)
                 final = self.find(check["deps"][0])
-                if check["verdict"] == "needs_ceo":
+                if any(t["verdict"] == "needs_ceo" for t in checks):
                     self.artifact_for(final)["review_status"] = "needs_ceo"
                 concerns = "\n\n".join(f'{t["title"]}：{self.artifact_for(t)["text"][:600]}' for t in tasks
                                        if t.get("reserved") and not t.get("replaced_by"))
@@ -1123,6 +1160,8 @@ class Company(BackOffice, Library):
             doc = self.artifact_for(draft)
             if doc.get("checks"):
                 data["constraint_checks"] = doc["checks"]
+            if doc.get("quality_notes"):
+                data["quality_notes"] = doc["quality_notes"]
             if t.get("ceo_review"):
                 old = self.artifact_for(self.find(draft["ceo_source"]))
                 data["revision_review"] = dict(before=old["text"], after=doc["text"],
@@ -1149,6 +1188,17 @@ class Company(BackOffice, Library):
                     data["source_files"] = base["files"]
                 else:
                     data["accepted_text"] = base["text"]
+        if t.get("final") and not t.get("web"):
+            # Use only the current CEO instruction. A later legal rewrite has a different scope.
+            t.pop("opening_edit", None)
+            note, prior = r["goal"], data.get("accepted_text")
+            if t.get("ceo_source") and t["ceo_source"] == t.get("supersedes"):
+                note = t["ceo_note"]
+                prior = self.artifact_for(self.find(t["ceo_source"]))["text"]
+            if prior and opening_edit(note, prior):
+                t["opening_edit"] = True
+                data["edit_target"] = split_first(prior)[0]
+                data["instruction"] = "只提交替换后的第一句，系统将保留首句之后的原文。"
         if r.get("mission"):
             if r["mission"] != r["goal"]:
                 data["mission"] = r["mission"]
@@ -1172,6 +1222,13 @@ class Company(BackOffice, Library):
                 data.update(team_size=r["team_size"], worker_count=r["team_size"] - 2)
         if t.get("consultation"):
             data["consultation"] = t["consultation"]
+        if t["review"] or (t.get("direct") and t["id"] != "plan"):
+            # These roles cannot delegate. Budget and roster fields invite unrelated advice.
+            for field in ("teammates", "staffing", "task_limits_usd", "available_usd", "budget_usd"):
+                data.pop(field, None)
+            if base and data.get("earlier_milestones"):
+                # The most recent signed-off version is already supplied separately.
+                data["earlier_milestones"] = data["earlier_milestones"][:-1]
         if t.get("format_error"):
             data["format_error"] = t["format_error"]
         if tier and r["mode"] != "sample":
@@ -1215,6 +1272,14 @@ class Company(BackOffice, Library):
 
     def execute(self, work):
         t, a, tier, entry, context, provider = work
+        with self.cv:
+            # A dispatch may be handed to a worker only once, even after a timeout.
+            if (entry.get("dispatched") or entry["status"] != "reserved"
+                    or self.find(t["id"]) is not t or not any(e is entry for e in self.state["ledger"])
+                    or entry["run_id"] != self.state["run"]["id"]
+                    or entry["attempt_id"] != t.get("attempt_id") or t["status"] != "running"):
+                return False
+            entry["dispatched"] = True
         uncertain, reason, value, i, o, fee = False, "", None, 0, 0, 0
         try:
             value, i, o, *fees = provider(tier, prompt(t, a, self.rulebook(), tier.tools), context)
@@ -1242,9 +1307,8 @@ class Company(BackOffice, Library):
         a["status"] = "idle"
         if uncertain:
             entry["status"] = "uncertain"
-            if not self.again(t, "模型平台没有回应，这次的预留先保留"):
-                t.update(status="failed", retryable=True)
-                self.event("failed", "模型请求未确认，预留金额保留。已自动重试过，仍未成功。", t)
+            t.update(status="failed", retryable=True)
+            self.event("failed", "平台未确认结果，可能已计费。保留预留金额，等待你决定是否重试。", t)
         else:
             actual = cost(tier, i, o) + fee
             r["held"] -= entry["reservation"]
@@ -1262,7 +1326,7 @@ class Company(BackOffice, Library):
                 t["status"] = "cancelled"
             else:
                 try:
-                    self.accept(t, value)
+                    self.accept_atomically(t, value)
                 except (ValueError, TypeError, KeyError, AttributeError) as error:
                     # Say what was wrong with the reply: the adapter's note, or what the check tripped on.
                     wrong = note or (f"缺少 {error}" if isinstance(error, KeyError) else str(error))
@@ -1297,12 +1361,22 @@ class Company(BackOffice, Library):
         """The watchdog already released this member. The answer is dropped, the cost is not."""
         if uncertain or entry["status"] != "uncertain":
             return
-        r, actual = self.state["run"], cost(tier, i, o) + fee
-        r["held"] -= entry["reservation"]
-        r["spent"] += actual
-        entry.update(status="settled", input=i, output=o, cost=actual)
-        self.event("late_result", "超时的请求后来返回了，已按实际用量结算，结果未采用。", t)
-        self.save()
+        # The CEO can move on after a timeout. Never debit the currently open run
+        # for an older request, even if both have tasks named "deliver" or "check".
+        current = entry["run_id"] == self.state["run"]["id"]
+        state = self.state if current else self._load_run(entry["run_id"])
+        if state is None:
+            return
+        target = next((e for e in state["ledger"] if e.get("attempt_id") == entry["attempt_id"]), None)
+        if not target or target["status"] != "uncertain":
+            return
+        actual = cost(tier, i, o) + fee
+        state["run"]["held"] -= target["reservation"]
+        state["run"]["spent"] += actual
+        target.update(status="settled", input=i, output=o, cost=actual, **(dict(tools=fee) if fee else {}))
+        state["events"].append(dict(kind="late_result", task=t["id"], agent=t["agent"], at=timestamp(),
+                                    detail="已结算超时请求的实际费用，未采用迟到结果。"))
+        self.save(state)
 
     def crashed(self, error, t=None, a=None, entry=None):
         """An unexpected error inside the scheduler. Say so, free the desk and keep the company alive."""
@@ -1351,6 +1425,31 @@ class Company(BackOffice, Library):
                 self.stop()
             self.save()
             self.cv.notify_all()
+
+    def accept_atomically(self, t, value):
+        """Undo partial scheduling changes on error, keeping the already settled charge.
+
+        Other threads still hold their original task and agent dictionaries, so restore
+        these objects in place. The scheduler lock excludes concurrent settlements.
+        """
+        run = self.state["run"]
+        previous = copy.deepcopy(run)
+        rows = {key: list(self.state[key]) for key in ("tasks", "agents", "inbox", "artifacts")}
+        backup = copy.deepcopy(rows)
+        events, notes = len(self.state["events"]), len(self.state["memory"])
+        try:
+            self.accept(t, value)
+        except Exception:
+            run.clear()
+            run.update(previous)
+            for key, refs in rows.items():
+                self.state[key] = refs
+                for ref, saved in zip(refs, backup[key]):
+                    ref.clear()
+                    ref.update(saved)
+            del self.state["events"][events:]
+            del self.state["memory"][notes:]
+            raise
 
     def accept(self, t, value):
         if not isinstance(value, dict):
@@ -1416,14 +1515,26 @@ class Company(BackOffice, Library):
                 self.inbox("brief", "这份入职简报准确吗？", content, t["id"], blocking_task="plan")
         else:
             files = None
+            patch_applied = False
             if t.get("web") and t.get("final"):
                 run = self.state["run"]
                 needs_script = interactive(run["goal"]) or run.get("baseline", {}).get("interactive", False)
                 files = web_files(value, self.keys.values(), needs_script)
                 content = "离线 Web 应用" if "files" not in value else label(value.get("artifact") or "离线 Web 应用", 600)
-            elif t.get("ceo_review"):
+            elif t.get("opening_edit") and "replacement" in value and not value.get("artifact"):
+                # This is a scoped patch, not a repair of an incorrect full draft.
+                opening = label(value["replacement"], 18000)
+                prior = (self.artifact_for(self.find(t["ceo_source"])) if t.get("ceo_source")
+                         else self.state["run"]["baseline"])
+                tail = split_first(prior["text"])[1]
+                patch_applied = not split_first(opening)[1]
+                content = label(opening + tail, 18000) if patch_applied else opening
+            elif (t.get("ceo_review") or
+                  (t["review"] and value.get("verdict") == "pass" and self.find(t["deps"][0]).get("final")
+                   and (value.get("artifact") is None or
+                        isinstance(value["artifact"], str) and not value["artifact"].strip()))):
                 # Incomplete findings are a review limitation, not a reason for another paid call.
-                content = value.get("artifact") if isinstance(value.get("artifact"), str) else ""
+                content = value["artifact"].strip() if isinstance(value.get("artifact"), str) else ""
             else:
                 content = label(value["artifact"], 18000)
             base = self.state["run"].get("baseline") if t.get("final") else None
@@ -1441,10 +1552,20 @@ class Company(BackOffice, Library):
                 verdict = {"通过": "pass", "退回": "rework", "返工": "rework"}.get(
                     said[2], (said[1] or "").lower()) if said else "pass"
                 unsure = not said
-            if t["review"] and t["agent"] != "legal":
+            if t["review"]:
                 draft = self.find(t["deps"][0])
                 doc = self.artifact_for(draft)
-                if t.get("ceo_review") or doc.get("checks"):
+                if draft.get("final") and verdict == "pass":
+                    sources = [doc["text"], self.state["run"].get("baseline", {}).get("text", "")]
+                    if draft.get("supersedes"):
+                        sources.append(self.artifact_for(self.find(draft["supersedes"]))["text"])
+                    if not content and not t.get("ceo_review"):
+                        content = "审核人未说明通过依据。"
+                        verdict, unsure = "needs_ceo", False
+                    elif review_echo(content, sources):
+                        content = "审核人仅复述了文稿，未给出独立判断。"
+                        verdict, unsure = "needs_ceo", False
+                if t["agent"] != "legal" and (t.get("ceo_review") or doc.get("checks") or doc.get("quality_notes")):
                     old = self.artifact_for(self.find(draft["ceo_source"])) if t.get("ceo_review") else None
                     content, pending = editorial_report(doc, old, t, value.get("findings"), content, verdict)
                     if pending or unsure:
@@ -1456,13 +1577,27 @@ class Company(BackOffice, Library):
             self.artifact(t, content)
             if t.get("final") and not files:
                 doc = self.artifact_for(t)
+                if patch_applied:
+                    self.event("opening_edit", "作者只提交了首句替换，后文沿用验收稿", t)
                 previous = base["text"] if base else None
-                requirements = text_checks(self.state["run"]["goal"], doc["text"], previous)
+                run = self.state["run"]
+                requirements = text_checks(run["goal"], doc["text"], previous)
+                if run.get("template"):
+                    for check in text_checks(run["template"]["criteria"], doc["text"], previous):
+                        if check not in requirements:
+                            requirements.append(check)
                 if t.get("ceo_source"):
                     old = self.artifact_for(self.find(t["ceo_source"]))
                     requirements += text_checks(t["ceo_note"], doc["text"], old["text"])
                 if requirements:
                     doc["checks"] = requirements
+                brief = "\n".join((run["goal"], t.get("ceo_note", ""), previous or "",
+                                   (run.get("template") or {}).get("criteria", ""), run.get("mission") or ""))
+                notes = quality_notes(doc["text"], brief, self_contained=bool(
+                    (t.get("direct") or t.get("template_job")) and not run.get("tools")
+                    and not self.firm.get("brief") and not self.firm.get("materials")))
+                if notes:
+                    doc["quality_notes"] = notes
             if files:
                 self.state["artifacts"][-1].update(files=files, interactive=needs_script)
             if base:
@@ -1474,7 +1609,7 @@ class Company(BackOffice, Library):
                 previous = self.find(t["deps"][-1])
                 self.event(t["consultation"], self.artifact_for(t)["text"][:400], t,
                            to_agent=previous["agent"] if t["consultation"] == "reply" else None)
-            if value.get("memory"):
+            if value.get("memory") and value["memory"] != value.get("artifact"):
                 try:
                     note = label(value["memory"], 800)
                     check_text(note, self.keys.values())
@@ -1520,7 +1655,10 @@ class Company(BackOffice, Library):
 
     def approve_artifact(self, original, review):
         """Only the last review releases a proposal, including after CEO risk acceptance."""
-        self.artifact_for(original).update(review_status="approved", approved_by=review["agent"])
+        pending = any(t.get("verdict") == "needs_ceo" and t["deps"] == [original["id"]]
+                      and not t.get("replaced_by") for t in self.state["tasks"])
+        self.artifact_for(original).update(review_status="needs_ceo" if pending else "approved",
+                                           approved_by=review["agent"])
         proposal = original.get("proposal")
         if proposal and not any(i["source"] == original["id"] and i["kind"] == proposal.get("kind")
                                 for i in self.state["inbox"]):

@@ -59,6 +59,40 @@ const flush=()=>new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(posts[1],{id:'v2',approve:false,comment:'〔v2 原文〕周六下午\n改到上午'});
   assert.equal(el('queue').hidden,true);
 
+  // Compare the rejected revision before the previous milestone. Keep all submitted text inert.
+  const old={version:2,task:'old',text:'☕ 今天见。\n保留原文。'};
+  const latest={version:3,task:'new',supersedes:'old',text:'☕ <img>？\n保留原文。',review_status:'needs_ceo'};
+  const pair={...state,run:{...state.run,baseline:{version:1,text:'更早的文稿'}},artifacts:[old,latest]};
+  assert.equal(ctx.previousDraft(pair,latest),old);
+  assert.equal(ctx.previousDraft(pair,old),pair.run.baseline);
+  const comparison=ctx.draftComparison(old,latest);
+  assert.match(comparison.children[0].textContent,/v2 与 v3/);
+  const [before,after]=comparison.children[1].children.map(column=>column.children[1].children);
+  assert.equal(before[1].textContent,'今天见。');
+  assert.equal(after[1].tag,'ins');
+  assert.equal(after[1].textContent,'<img>？');
+  assert.equal(after[2],'\n保留原文。');
+  assert.deepEqual([...ctx.changedRange('🌱abc','🌳abc')],['','🌱','🌳','abc']);
+  assert.deepEqual([...ctx.changedRange('abc','ab!c')],['ab','','!','c']);
+  const approval=ctx.decision({id:'rev',kind:'acceptance',source:'new',detail:'仍需核对'},pair);
+  assert.equal(approval.children[2].open,true);
+  let copied,done;
+  ctx.setTimeout=f=>{done=f;};
+  ctx.navigator={clipboard:{writeText:async text=>{copied=text}}};
+  const copy=ctx.copyDraft(latest.text,text);
+  const pending=copy.onclick();
+  assert.equal(copy.textContent,'复制文稿');
+  await pending;
+  assert.equal(copied,latest.text);
+  assert.equal(copy.textContent,'已复制');
+  done();
+  ctx.navigator.clipboard.writeText=async()=>{throw Error('denied')};
+  let selected;
+  selection={selectAllChildren:node=>{selected=node}};
+  await copy.onclick();
+  assert.equal(selected,text);
+  assert.match(copy.textContent,/手动复制/);
+
   const html=ctx.previewHTML({'index.html':'<html><body>test</body></html>'},'secret');
   const listeners={},messages=[],target={id:'reset',localName:'button',textContent:'清零',
     closest(){return this},getAttribute(){return null}};

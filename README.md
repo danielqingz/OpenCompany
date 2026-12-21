@@ -130,9 +130,9 @@ A one-line slogan is not treated like a big project. Team size and effort are au
 **Also in the box:**
 
 - **Company rules**: one charter and five procedures, all plain text, editable under 高级 (Advanced).
-- **Pay ledger**: what every call cost and who it was for.
+- **Pay ledger** shows each version’s estimated cost. Expand it for preparation, drafting, review and legal. Unconfirmed charges stay separate.
 - **Change things mid-run**: add an agent, switch a model, add material. No restart.
-- **Pause, resume, retry**: a failed task tells you what the provider said.
+- **Retry a review** without regenerating the draft. A timeout with unknown charges waits for your decision.
 - **History** keeps each milestone, including Markdown drafts and versioned web projects.
 - **No dependencies**: Python standard library only. Data lives in a local SQLite file.
 

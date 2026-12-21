@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from opencompany.review import checks
+from opencompany.review import checks, quality_notes
 from opencompany.runtime import Company
 from test_runtime import TEST_KEY, plan
 
@@ -42,8 +42,8 @@ class Requirements(unittest.TestCase):
     def test_first_sentence_only_includes_separators_and_link(self):
         for after in [QUESTION, QUESTION.replace("ready", "waiting"), QUESTION.replace("? ", "?  "),
                       QUESTION.replace("company is", "company’s"), QUESTION + "/"]:
-            row, = checks("只把第一句改成问句", after, SECOND)
-            self.assertIs(row["ok"], after == QUESTION)
+            rows = {r["kind"]: r["ok"] for r in checks("只把第一句改成问句", after, SECOND)}
+            self.assertEqual(rows, {"question": True, "preserve": after == QUESTION})
         rows = checks("第二句和链接逐字符不变", QUESTION + "-fork", SECOND)
         self.assertEqual({r["kind"]: r["ok"] for r in rows}, {"url": False, "preserve": True})
         self.assertFalse(checks("第二句逐字符不变", "开工吗？有方案。", "开工吧。有方案！")[0]["ok"])
@@ -79,6 +79,43 @@ class ReviewFlow(unittest.TestCase):
         item, = [i for i in self.c.state["inbox"] if i["status"] == "pending"]
         self.assertEqual(item["kind"], kind)
         return item
+
+    def test_copy_quality_advisories_preserve_the_draft(self):
+        self.draft = "Copying between AIs is not allowed. Copying between AIs is not allowed. " + REPO
+        self.c.start(GOAL, TEST_KEY, "5", effort="auto")
+        self.c.decide(self.wait("team")["id"], True)
+        item = self.wait()
+        self.assertEqual(len(self.calls), 3)
+        review, prompt = self.calls[-1]
+        self.assertNotIn('"verdict":"pass"', prompt)
+        self.assertEqual(len(review["quality_notes"]), 2)
+        self.assertEqual([r["kind"] for r in review["constraint_checks"]], ["url"])
+        for phrase in ("相邻句重复", "限制的依据"):
+            self.assertIn(phrase, item["detail"])
+        self.assertNotIn("格式正确", item["detail"])
+        self.assertEqual(self.c.artifact_for(self.c.find(item["source"]))["text"], self.draft)
+        self.assertEqual(self.c.find(item["check"])["verdict"], "needs_ceo")
+
+    def test_quoted_policy_and_requested_refrain_are_not_defects(self):
+        sentence = "Smoking here is strictly prohibited."
+        for brief in ("Translate: " + sentence, "请原样保留「" + sentence + "」", "翻译：此处禁止吸烟"):
+            self.assertEqual(quality_notes(sentence, brief, self_contained=True), [])
+        self.assertEqual(quality_notes(sentence, "根据资料写通知", self_contained=False), [])
+        self.assertEqual(quality_notes(sentence * 2, "Repeat: " + sentence, self_contained=True), [])
+
+    def test_review_echo_or_empty_pass_is_not_an_independent_opinion(self):
+        for reply in (FIRST, "", None):
+            with self.subTest(reply=reply):
+                self.calls.clear()
+                self.reply = dict(verdict="pass", artifact=reply)
+                self.c.start(GOAL, TEST_KEY, "5", effort="auto")
+                self.c.decide(self.wait("team")["id"], True)
+                item = self.wait()
+                self.assertEqual(len(self.calls), 3)
+                self.assertNotIn(FIRST, item["detail"])
+                self.assertIn("审核人", item["detail"])
+                self.assertEqual(self.c.artifact_for(self.c.find(item["source"]))["review_status"], "needs_ceo")
+                self.c.decide(item["id"], True)
 
     def test_generic_pass_cannot_hide_unresolved_feedback(self):
         self.c.start(GOAL, TEST_KEY, "5", office=True)
@@ -153,7 +190,7 @@ class ReviewFlow(unittest.TestCase):
         item = self.wait()
         self.assertIn("ready", item["detail"])
         self.assertIn("waiting", item["detail"])
-        self.assertFalse(self.calls[-1][0]["constraint_checks"][0]["ok"])
+        self.assertFalse(next(r["ok"] for r in self.calls[-1][0]["constraint_checks"] if r["kind"] == "preserve"))
 
     def test_direct_review_and_fabricated_evidence(self):
         self.c.start("写一句英文广告语", TEST_KEY, "5", effort="auto")
@@ -187,3 +224,50 @@ class ReviewFlow(unittest.TestCase):
                 else:
                     self.assertEqual(check["verdict"], "pass")
                 self.c.decide(item["id"], True)
+
+    def test_reviewer_repeating_a_satisfied_request_does_not_restart_writing(self):
+        self.draft = SECOND
+        self.c.start(GOAL, TEST_KEY, "5", mission="经营 OpenCompany")
+        self.c.decide(self.wait()["id"], True)
+        self.c.advance("只改首句，改成问句", based_on=self.c.state["run"]["id"])
+        self.c.decide(self.wait("team")["id"], True)
+        self.draft = QUESTION
+        self.reply = dict(verdict="rework", artifact="第一句应该以问号结尾")
+        count = len(self.calls)
+        item = self.wait()
+        self.assertEqual(len(self.calls) - count, 2)
+        self.assertIn("第一句应该以问号结尾", item["detail"])
+        self.assertIn("首句之后逐字符一致", item["detail"])
+        self.assertEqual(self.c.find(item["check"])["verdict"], "needs_ceo")
+
+    def test_explicit_opening_patch_keeps_the_accepted_suffix(self):
+        self.draft = SECOND
+        self.c.start(GOAL, TEST_KEY, "5", mission="经营 OpenCompany")
+        self.c.decide(self.wait()["id"], True)
+        self.c.advance("只改首句，改成问句", based_on=self.c.state["run"]["id"])
+        self.c.decide(self.wait("team")["id"], True)
+        work = self.c.prepare()
+        self.assertEqual(json.loads(work[4])["edit_target"], "Introducing OpenCompany.")
+        self.c.execute((*work[:-1], lambda *_: (dict(replacement="Ready to run your own AI company?"), 70, 30)))
+        item = self.wait()
+        self.assertEqual(self.c.artifact_for(self.c.find(item["source"]))["text"], QUESTION)
+        self.assertEqual(self.c.find(item["check"])["verdict"], "pass")
+        self.assertIn("首句之后逐字符一致", item["detail"])
+        self.assertTrue(any(e["kind"] == "opening_edit" for e in self.c.state["events"]))
+
+    def test_return_uses_current_draft_for_a_patch_and_flags_bad_full_drafts(self):
+        self.draft = SECOND
+        self.c.start(GOAL, TEST_KEY, "5")
+        self.c.decide(self.wait()["id"], False, "只改首句，改成问句")
+        work = self.c.prepare()
+        self.assertEqual(json.loads(work[4])["edit_target"], "Introducing OpenCompany.")
+        self.c.execute((*work[:-1], lambda *_: (dict(replacement="Ready to run your own AI company?"), 70, 30)))
+        item = self.wait()
+        self.assertEqual(self.c.artifact_for(self.c.find(item["source"]))["text"], QUESTION)
+        self.c.decide(item["id"], False, "只改首句")
+        work = self.c.prepare()
+        bad = "Ready? This second sentence changed."
+        self.c.execute((*work[:-1], lambda *_: (dict(replacement=bad), 70, 30)))
+        item = self.wait()
+        self.assertIn("首句之后第", item["detail"])
+        self.assertEqual(self.c.artifact_for(self.c.find(item["source"]))["text"], bad)

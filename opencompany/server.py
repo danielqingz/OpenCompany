@@ -131,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/company/connect": ("connect", {"platform"}, {"key"} | custom),
                   "/api/company/staff": ("staff", {"action"}, {"id_", "name", "department", "tier",
                                                                "provider", "instruction"}),
-                  "/api/company/control": ("control", {"action"}, {"key", "keys"}),
+                  "/api/company/control": ("control", {"action"}, {"key", "keys", "run_id", "task_id", "attempt_id"}),
                   "/api/company/decision": ("decide", {"id_", "approve"}, {"comment", "custom", "preview"})}
         if self.path not in routes:
             return self.reply(404, "{}")

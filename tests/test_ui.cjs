@@ -109,5 +109,22 @@ setImmediate(async()=>{
  const diff=ctx.compareRelease({baseline:{version:1,text:'旧版'}},
    {changes:['文稿'],excerpts:{文稿:{before:'旧版',after:'<img>'}}});
  assert.equal(diff.children[1].children[2].textContent,'+ <img>');
- console.log('live UI render, decision, model picker and removal passed');
+ await settle();
+ const bill=ctx.deliveryBill({settled:4500,writing:4200,review:300,uncertain:1000,calls:3});
+ assert.match(bill.children[0].textContent,/本版 \$0.0045.*待确认 \$0.001/);
+ assert.deepEqual(bill.children.slice(1).map(x=>x.children[0].textContent),['交付','审核','调用次数']);
+ Object.assign(state.run,{id:'run1',status:'failed'});
+ state.tasks=[{id:'a',title:'起草',agent:'pm',deps:[],status:'failed',retryable:true,attempt_id:'a1'},
+   {id:'proof',title:'复审',agent:'coo',deps:['a'],review:true,status:'failed',retryable:true,attempt_id:'b2'}];
+ state.ledger=[{task:'proof',status:'uncertain',cost:1000}];
+ state.inbox=[];
+ await ctx.refresh();
+ assert.equal(el('retry-task').hidden,false);
+ el('retry-task').value='proof';el('retry-task').onchange();
+ assert.equal(el('retry').textContent,'重试审核');
+ ctx.confirm=message=>message.includes('保留原稿')&&message.includes('已计费');
+ el('retry').onclick();
+ assert.equal(calls.at(-1)[0],'/api/company/control');
+ assert.deepEqual(JSON.parse(calls.at(-1)[1].body),{action:'retry',run_id:'run1',task_id:'proof',attempt_id:'b2'});
+ console.log('live UI: team, delivery costs and targeted review retry passed');
 });

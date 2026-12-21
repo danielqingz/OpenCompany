@@ -244,7 +244,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--field);padding:1
 .app-controls{display:flex;align-items:center;flex-wrap:wrap;gap:.9rem}
 .app-controls a{color:var(--teal);font-size:.92rem}
 .app-delivery iframe{display:block;width:100%;height:clamp(300px,52dvh,620px);border:1px solid var(--border);border-radius:.65rem;background:white}
-.app-delivery summary,.web-review summary{color:var(--muted);font-size:.88rem}
+.app-delivery summary,.review-notes summary{color:var(--muted);font-size:.88rem}
 .app-delivery details strong{display:block;margin-top:.8rem;font: .875rem monospace}
 .app-delivery pre{white-space:pre-wrap;max-height:40vh;overflow:auto}
 
@@ -313,4 +313,40 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--field);padding:1
   .template-roles .template-fields{grid-template-columns:minmax(0,1fr) 6rem}
   #template-actions button{padding-inline:.55rem;font-size:.86rem}
   .template-heading .goal-title{font-size:1.08rem}
+}
+
+.delivery-bill {margin:6px 0 10px;font-size:13px}
+.delivery-bill > summary {cursor:pointer;opacity:.8}
+.delivery-bill > .with-meta {margin-top:5px;max-width:25rem}
+#retry-task {max-width:min(17rem,68vw)}
+
+/* Draft comparison and transient feedback. Keep document and ledger values stable. */
+.copy-draft{margin-right:.5rem;color:var(--teal)}
+.copy-draft.copied{background:var(--mint);border-color:var(--teal)}
+.copy-draft.manual{color:var(--amber)}
+#decision-panel:has(.draft-comparison[open]){width:min(48rem,96vw)}
+.draft-comparison summary{font-size:.9rem}
+.draft-comparison[open]:has(.draft-pair)+pre{display:none}
+.draft-comparison{margin-block:.75rem}
+.draft-pair>div{display:flex;flex-direction:column;min-width:0}
+.draft-pair>div>pre{flex:1}
+.draft-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem;margin-top:.7rem}
+.draft-pair pre{position:relative;margin:.3rem 0 0;overflow-wrap:anywhere;padding:.8rem}
+.draft-pair del,.draft-pair ins{border-radius:3px;box-decoration-break:clone}
+.draft-pair del{color:#ffc1c2;background:#4c282e}
+.draft-pair ins{color:#a8f4da;background:#1c4138;text-decoration:none}
+.draft-pair :is(ins,del):empty{border-left:2px solid currentColor}
+.review-notes.attention summary{color:var(--amber)}
+@media(max-width:40rem){
+  .draft-pair{grid-template-columns:minmax(0,1fr)}
+  #inbox .draft-pair pre{max-height:20vh}
+  .lineitem :is(.annotate,.copy-draft,.copy-draft+button){padding:.52rem .58rem;font-size:.875rem}
+}
+@media(prefers-reduced-motion:no-preference){
+  #decision-panel[open]{animation:sheet-in .16s ease-out}
+  #inbox>.lineitem,.draft-comparison[open] .draft-pair,.copy-draft.copied{animation:reveal .16s ease-out}
+  .queue-item.arriving{animation:queue-arrival .85s ease-out}
+  @keyframes queue-arrival{from{border-color:var(--amber);background:#403628}}
+  @keyframes sheet-in{from{opacity:.45;transform:translateY(.55rem) scale(.99)}}
+  @keyframes reveal{from{opacity:.5}}
 }

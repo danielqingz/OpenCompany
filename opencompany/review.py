@@ -43,6 +43,19 @@ def instructions(text):
     return re.sub(r"^〔v\d+ [^〕]+〕.*$", "", text, flags=re.M).strip()
 
 
+def opening_edit(goal, text):
+    """Offer a scoped replacement only for explicit first-sentence edits."""
+    return bool(ONLY_FIRST.search(instructions(goal)) and split_first(text)[1])
+
+
+def required_urls(task):
+    for m in URL.finditer(task):
+        prefix = re.split(r"[。；;，,\n]", task[:m.start()].rstrip())[-1].strip()
+        if NEGATIVE.search(prefix) or not LINK.search(prefix):
+            continue
+        yield m.group().rstrip(".,;:!?")
+
+
 def checks(task, text, before=None):
     """Opt in only on explicit requirements in the user's text, never planner suggestions."""
     out = []
@@ -54,11 +67,7 @@ def checks(task, text, before=None):
 
     task = instructions(task)
     actual = urls(text)
-    for m in URL.finditer(task):
-        prefix = re.split(r"[。；;，,\n]", task[:m.start()].rstrip())[-1].strip()
-        if NEGATIVE.search(prefix) or not LINK.search(prefix):
-            continue
-        expected = m.group().rstrip(".,;:!?")
+    for expected in required_urls(task):
         ok = expected in actual
         detail = f"链接 {expected}" if ok else f"要求 {expected}，实际 " + ("、".join(actual[:3]) or "缺少链接")
         record("url", ok, detail)
@@ -88,6 +97,9 @@ def checks(task, text, before=None):
         if not NEGATIVE.search(task[max(0, m.start()-4):m.start()]):
             record("literal", m[1] in text, f"原文「{m[1]}」")
     first_only = ONLY_FIRST.search(plain)
+    if before is not None and first_only and re.search(r"改成问句|改为问句|变成问句|to a question|into a question", plain, re.I):
+        first = split_first(text)[0]
+        record("question", first.endswith(("?", "？")), "首句以问号结尾")
     if before is not None and KEEP_URL.search(plain):
         for expected in urls(before):
             record("url", expected in actual, f"保留原链接 {expected}")
@@ -157,7 +169,13 @@ def editorial_report(doc, old, task, findings, opinion, verdict):
     """Keep measured differences visible even when the reviewer claims success."""
     rows = doc.get("checks", [])
     lines = [("符合　" if c["ok"] else "不符　") + c["detail"] for c in rows]
-    pending = any(not c["ok"] for c in rows)
+    notes = doc.get("quality_notes", [])
+    lines.extend("待核对　" + note for note in notes)
+    pending = bool(notes) or any(not c["ok"] for c in rows)
+    if verdict == "rework" and not pending and any(c["kind"] == "preserve" for c in rows):
+        # A narrow edit passed the objective checks. Show objections without regenerating the text.
+        lines.append("审核人建议返工，已通过原文保留检查，请 CEO 确认。")
+        pending = True
     if old:
         report, open_items = comparison(old["text"], doc["text"], task["feedback"], findings)
         lines.append(report)
@@ -172,3 +190,41 @@ def editorial_report(doc, old, task, findings, opinion, verdict):
     else:
         lines.append(opinion)
     return "\n".join(lines), pending
+
+
+PROHIBITION = re.compile(
+    r"\b(?:is|are) (?:strictly )?(?:not (?:allowed|permitted)|prohibited|forbidden|banned)\b"
+    r"|\b(?:policy|platform|law|rules?) (?:forbids?|prohibits?|requires?)\b"
+    r"|(?:平台|官方|政策|法律|规定|条款|系统)(?:明确|规定|要求|已)?(?:禁止|不允许|不支持|不得|必须|仅允许)"
+    r"|(?:严禁|明令禁止|不被允许)", re.I)
+
+
+def quality_notes(text, brief, *, self_contained):
+    """Advisories, never new acceptance criteria. Only ask about policy in unsourced copy."""
+    notes = []
+    if not re.search(r"重复|反复|复沓|副歌|诗歌|歌词|逐字|repeat|refrain|lyrics|verbatim|poem", brief, re.I):
+        last = ""
+        for part in END.split(text):
+            sentence = part.strip()
+            if not sentence:
+                continue
+            if sentence == last and len(sentence) >= 12 and brief.count(sentence) < 2:
+                notes.append(f"相邻句重复「{sentence[:80]}」")
+                break
+            last = sentence
+    if (self_contained and not PROHIBITION.search(brief)
+            and not re.search(r"翻译|译成|translate|禁令|禁止|不允许|不得|政策|policy|ban\b", brief, re.I)):
+        match = PROHIBITION.search(text)
+        if match:
+            notes.append(f"请确认限制的依据「{text[max(0, match.start()-36):match.end()+32]}」")
+    return notes
+
+
+def review_echo(opinion, drafts):
+    """Match an entire copied draft, ignoring only whitespace. Preserve genuine commentary."""
+    value = " ".join(opinion.split())
+    for draft in drafts:
+        source = " ".join(draft.split())
+        if source and value in (source, source + " " + source):
+            return True
+    return False
