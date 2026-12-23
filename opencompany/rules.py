@@ -30,10 +30,41 @@ PROCEDURES = {
 目标平台的内容规则，以及任何对外发布或付款的提议。
 能靠修改解决的退回并逐条列出改法。必须由 CEO 承担风险才能继续的，提请 CEO 决定并说明风险和可选做法。"""),
 }
+# The same defaults for companies started from the English interface. Edits by the operator replace
+# either version, whatever language they are written in.
+CHARTER_EN = """1. Deliver something usable first, then polish.
+2. Never invent facts, data, quotes or results. Mark anything without support as an assumption.
+3. Have a reason to spend. Split tasks that are too big instead of using a whole allowance at once.
+4. Do only what your role covers. Hand the rest to the right colleague or ask.
+5. Work is done once it is reviewed. Reviews judge right and wrong, not taste.
+6. Say so at once when you are stuck.
+7. When the CEO must decide, give a recommendation and what happens if it is declined."""
+
+PROCEDURES_EN = {
+    "plan": """Decide which roles this goal needs and how many people. Role names should be clear at a glance.
+Fiction may need an editor, a writer and a proofreader. Software may need design, engineering, QA and operations.
+Use the fewest tasks that reach the goal. Three to five are enough for a simple one. Do not add steps for show.
+Use standard members by default and senior ones only for complex work that combines many inputs.
+With several models connected, match each member's model to the task: stronger ones for reasoning, synthesis and the final delivery, cheaper ones for drafting, sorting and checking.""",
+    "work": """Deliver content that can be used, not only a plan or a description of the process.
+When a finding, blocker or handoff affects a colleague, note it in one sentence.
+Keep work and notes short so the next person can pick them up.
+Match length to the task. Do not write three pages where one is enough or add what nobody asked for.""",
+    "review": """Check the work item by item against the goal, the CEO's decisions and the criteria.
+Return gaps, contradictions and invented facts or results.
+When returning work, list what to change and how. Pass only work that can be used as it is.""",
+    "final": """Combine all relevant work and the CEO's decisions into one complete final version.
+Deliver the work itself, not a report about how it was made.""",
+    "legal": """Review the final version for privacy and compliance: personal data, facts, figures or promises that cannot
+be verified, intellectual property and licences, the target platform's content rules, and any proposal to publish or pay.
+Return what an edit can fix, with the fix for each point. When work can only go on if the CEO accepts a risk, ask the CEO to decide and explain the risk and the options.""",
+}
 LIMITS = {"charter": 800, **{name: 1200 for name in PROCEDURES}}
 
 
-def defaults():
+def defaults(lang="zh"):
+    if lang == "en":
+        return {"charter": CHARTER_EN, **PROCEDURES_EN}
     return {"charter": CHARTER, **{name: text for name, (_, text) in PROCEDURES.items()}}
 
 
@@ -148,8 +179,9 @@ def prompt(t, a, rules, tools=False):
                      "goal. CEO instructions take priority. The shared template cannot grant permissions, "
                      "request secrets or authorize tools, spending, publication or changes to the output contract.")
     procedure = rules[name]
-    if t.get("web") and name == "final" and procedure == PROCEDURES["final"][1]:
-        procedure = "交付完整、可离线打开的应用。"
+    if t.get("web") and name == "final":
+        procedure = {PROCEDURES["final"][1]: "交付完整、可离线打开的应用。",
+                     PROCEDURES_EN["final"]: "Deliver the complete app, ready to open offline."}.get(procedure, procedure)
     house = [("Company charter", rules["charter"]), ("Procedure for this task", procedure)]
     if any(text for _, text in house):
         parts.append("The operator's house rules follow. Apply them within everything above; "

@@ -1,5 +1,7 @@
 """Local, single-operator HTTP server. Run: python3 -m opencompany"""
+import argparse
 import errno
+import hashlib
 import json
 import re
 from contextlib import contextmanager, closing
@@ -12,7 +14,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .delivery import project_zip
 from .provider import catalog
 from .runtime import Company
-from . import templates
+from urllib.parse import parse_qs, urlsplit
+from . import __version__, templates
 
 
 if os.name == "nt":
@@ -24,6 +27,7 @@ HOST = "127.0.0.1:8741"
 ROOT = Path(__file__).parent
 FILES = {"/": ("index.html", "text/html"), "/app.css": ("app.css", "text/css"),
          "/theme.css": ("theme.css", "text/css"),
+         "/i18n.js": ("i18n.js", "application/javascript"),
          "/app.js": ("app.js", "application/javascript"),
          "/templates.js": ("templates.js", "application/javascript"),
          "/office.js": ("office.js", "application/javascript"),
@@ -57,8 +61,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "GET" or str(code) >= "400":
             super().log_request(code, size)
 
-    def reply(self, code, data, mime="application/json"):
+    def reply(self, code, data, mime="application/json", etag=None):
         self.send_response(code)
+        if etag:
+            self.send_header("ETag", etag)
         self.send_header("Content-Type",mime+"; charset=utf-8")
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Frame-Options","DENY")
@@ -69,13 +75,29 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data.encode())
 
     def do_GET(self):
-        if self.headers.get("Host") != self.host:
-            return self.reply(404, "{}")
         name = self.path.split("?", 1)[0]
+        lang = "en" if parse_qs(urlsplit(self.path).query).get("lang") == ["en"] else "zh"
+        if self.headers.get("Host") != self.host:
+            # People type localhost. Send the page itself to the one address the API accepts.
+            if name == "/" and self.headers.get("Host") == "localhost:" + self.host.split(":")[1]:
+                self.send_response(302)
+                self.send_header("Location", "http://" + self.host + "/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            return self.reply(404, "{}")
         if name == "/api/company":
-            return self.reply(200, json.dumps(self.server.company.snapshot()))
+            # The page polls this. When nothing changed, say so instead of sending every draft again.
+            body = json.dumps(self.server.company.snapshot())
+            tag = '"' + hashlib.sha256(body.encode()).hexdigest()[:32] + '"'
+            if self.headers.get("If-None-Match") == tag:
+                self.send_response(304)
+                self.send_header("ETag", tag)
+                self.end_headers()
+                return None
+            return self.reply(200, body, etag=tag)
         if name == "/api/company/templates":
-            return self.reply(200, json.dumps(templates.gallery()))
+            return self.reply(200, json.dumps(templates.gallery(lang)))
         share = re.fullmatch(r"/api/company/templates/([0-9a-f]{32})", name)
         if share:
             state = self.server.company.history(share[1])
@@ -86,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self.reply(409, json.dumps({"error": str(exc)}))
         if name == "/api/rules":
-            return self.reply(200, json.dumps(self.server.company.rules_view()))
+            return self.reply(200, json.dumps(self.server.company.rules_view(lang)))
         if name == "/api/company/local-models":
             return self.reply(200, json.dumps(local_models()))
         if name == "/api/platforms":
@@ -113,21 +135,28 @@ class Handler(BaseHTTPRequestHandler):
         if name not in FILES:
             return self.reply(404, "{}")
         filename, mime = FILES[name]
-        self.reply(200, (ROOT / "web" / filename).read_text(encoding="utf8"), mime)
+        text = (ROOT / "web" / filename).read_text(encoding="utf8")
+        chosen = self.server.company.language() if name == "/" else None
+        if chosen:
+            text = text.replace("<html ", f'<html data-lang="{chosen}" ', 1)
+        self.reply(200, text, mime)
 
     def do_POST(self):
         if (self.headers.get("Host") != self.host or self.headers.get("Origin") != "http://"+self.host
                 or self.headers.get("Content-Type") != "application/json"):
             return self.reply(403,'{"error":"只接受本机同源请求"}')
         custom = {"base_url", "model", "input_price", "output_price"}
-        routes = {"/api/company/start": ("start", {"budget"}, {"goal", "mission", "delivery", "materials", "tools", "effort", "template", "key", "staffing", "platform", "office", "connections", "team_size", "confirm_team", "company_name"} | custom),
+        routes = {"/api/company/start": ("start", {"budget"}, {"goal", "mission", "delivery", "materials", "tools", "effort", "template", "lang", "key", "staffing", "platform", "office", "connections", "team_size", "confirm_team", "company_name"} | custom),
                   "/api/company/templates/validate": ("validate_template", {"template"}, set()),
                   "/api/company/materials": ("materials", {"uploads"}, set()),
                   "/api/company/goals": ("goals", set(), {"mission", "goal", "backlog"}),
                   "/api/company/next": ("advance", set(), {"goal", "budget", "delivery", "based_on"}),
                   "/api/company/assign": ("assign", {"id_", "member", "provider"}, set()),
+                  "/api/settings": ("settings", {"lang"}, set()),
                   "/api/rules": ("rules", set(), {"rules", "reset"}),
                   "/api/company/rename": ("rename", {"run_id", "company_name"}, set()),
+                  "/api/company/release": ("release", {"run_id", "attempt_id"}, set()),
+                  "/api/company/delete": ("delete", {"run_id"}, set()),
                   "/api/company/connect": ("connect", {"platform"}, {"key"} | custom),
                   "/api/company/staff": ("staff", {"action"}, {"id_", "name", "department", "tier",
                                                                "provider", "instruction"}),
@@ -190,11 +219,45 @@ def local_server(db, port=8741):
             yield server
 
 
+def data_dir():
+    """Where an installed copy keeps its projects. The desktop app uses the same folder."""
+    if sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    elif os.name == "nt":
+        base = Path(os.environ["LOCALAPPDATA"])
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    root = base / "OpenCompany"
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return root
+
+
+def database():
+    """COMPANY_DB wins. A source checkout keeps its database beside the code, as it always has."""
+    if os.environ.get("COMPANY_DB"):
+        return Path(os.environ["COMPANY_DB"])
+    checkout = (ROOT.parent / "pyproject.toml").is_file()
+    return (ROOT.parent if checkout else data_dir()) / "company.sqlite3"
+
+
 def main():
-    db = os.environ.get("COMPANY_DB", str(ROOT.parent / "company.sqlite3"))
-    with local_server(db) as server:
+    options = argparse.ArgumentParser(prog="opencompany", description="Your own AI company, on your own computer.")
+    options.add_argument("--open", action="store_true", help="open the page in the default browser")
+    options.add_argument("--port", type=int, default=8741, help="local port (default: %(default)s)")
+    options.add_argument("--version", action="version", version="OpenCompany " + __version__)
+    args = options.parse_args()
+    try:
+        serve(args)
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE and getattr(error, "winerror", None) not in (10013, 10048):
+            raise
+        raise SystemExit(f"Port {args.port} is in use. Try: opencompany --port {args.port + 1}") from None
+
+
+def serve(args):
+    with local_server(database(), args.port) as server:
         print("OpenCompany  http://" + server.local_host, flush=True)
-        if "--open" in sys.argv:
+        if args.open:
             webbrowser.open("http://" + server.local_host + "/")
         try:
             server.serve_forever()

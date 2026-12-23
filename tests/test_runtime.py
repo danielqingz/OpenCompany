@@ -11,7 +11,8 @@ from http.server import ThreadingHTTPServer
 
 from opencompany import server
 from opencompany.provider import OpenAI, NoGeneration, TIERS, cost
-from opencompany.runtime import Company, parse_plan, money
+from opencompany.runtime import Company
+from opencompany.workflow import money, parse_plan
 
 
 TEST_KEY = "not-a-real-test-key"

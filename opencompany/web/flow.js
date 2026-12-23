@@ -85,7 +85,7 @@ const Flow=(()=>{
         `<text x="${inset}" y="19">${esc(fit(n.title,W-inset*2,13))}</text>`+
         `<text class="who" x="${inset}" y="35">${esc(fit(n.kind==='ceo'?(n.who==='ceo'?'CEO':label(n.who))+'  '+label(n.kindName):n.who,W-inset*2,11))}</text></g>`;
     });
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="决策流程">`+
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${globalThis.I18N?.tr('决策流程')||'决策流程'}">`+
       edges.join('')+boxes.join('')+'</svg>';
   }
   return {layout,svg,focus:s=>layout(s).focus};

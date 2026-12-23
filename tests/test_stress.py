@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from opencompany.provider import NoGeneration
+from opencompany.provider import Passing
 from opencompany.runtime import TERMINAL, Company
 from test_runtime import GOAL, TEST_KEY, plan
 
@@ -20,7 +20,7 @@ def noisy(rng):
         item = json.loads(raw)
         roll = rng.random()
         if roll < 0.02:
-            raise NoGeneration("平台拒绝了请求（429）：rate limited")
+            raise Passing("平台拒绝了请求（429）：rate limited")
         if roll < 0.04:
             raise TimeoutError("timed out")
         if item["task_id"] == "plan":

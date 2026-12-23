@@ -1,0 +1,13 @@
+{
+  "format": "opencompany/v1",
+  "title": "Paper review team",
+  "example": "Review this abstract before submission: “We compare two sorting methods on 40 simulated samples. Method A has a lower mean run time, so it is better in all practical settings.” Point out the biggest gap in the argument and give a revised version.",
+  "delivery": "document",
+  "criteria": "Each objection quotes the text, gives a reason and an actionable fix. Separate existing evidence from suggested experiments. The rewrite keeps the given numbers and adds no citations or results.",
+  "roles": [
+    {"name": "Methods reviewer", "department": "data", "job": "support", "duty": "Check the subjects, controls, metrics and scope of the conclusion. Rank issues by impact."},
+    {"name": "Opposing reviewer", "department": "product", "job": "support", "duty": "Give the one alternative explanation that most threatens the conclusion and how to test it."},
+    {"name": "Academic editor", "department": "ops", "job": "author", "duty": "Combine the reviews, quote the original sentences and provide a revision that can replace them."},
+    {"name": "Evidence checker", "department": "qa", "job": "reviewer", "duty": "Compare the input and the revision sentence by sentence. Find inventions, changed numbers and overclaiming."}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "format": "opencompany/v1",
+  "title": "Small app studio",
+  "example": "Build an offline scoreboard for two players. Each side can add points, undo the last point and reset with one tap. It should work on a phone.",
+  "delivery": "web",
+  "criteria": "Deliver a web page that opens offline. The main action gives visible feedback, empty states and repeated taps behave sensibly, and it works on small screens.",
+  "roles": [
+    {"name": "Interaction designer", "department": "design", "job": "support", "duty": "Use a short state table to show how each action changes the page. Point out where mistaps are most likely."},
+    {"name": "Front-end developer", "department": "engineering", "job": "author", "duty": "Build the complete offline app with clear English controls and a layout that works on a phone."},
+    {"name": "Experience tester", "department": "qa", "job": "reviewer", "duty": "Check every action and edge state against the source. Keep code inspection separate from tests actually run."}
+  ]
+}
