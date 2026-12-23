@@ -8,6 +8,7 @@ DEPARTMENTS = ("product", "engineering", "design", "qa", "data", "legal",
                "finance", "marketing", "hr", "ops")
 DECISIONS = ("direction", "design", "hire", "budget", "publish", "external_spend")
 MAX_TASKS = 60
+TERMINAL = ("failed", "completed", "stopped")
 # Resolved limits for this milestone.
 EFFORT = {"instant": dict(tasks=5, rework=0, legal=False, delegate=False),
           "medium": dict(tasks=9, rework=1, legal=True, delegate=True),

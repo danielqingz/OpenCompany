@@ -1,0 +1,12 @@
+{
+  "format": "opencompany/v1",
+  "title": "Indie launch team",
+  "example": "Recruit 5 independent developers who are building a product to test OpenCompany. Write one X post and one direct message inviting them to bring their own launch task. Drafts only.",
+  "delivery": "document",
+  "criteria": "Label each draft with its channel. Open with a concrete problem and end with a single clear invitation. Do not invent user numbers, savings or shipped features.",
+  "roles": [
+    {"name": "User researcher", "department": "product", "job": "support", "duty": "Pick the one person most likely to reply and describe the specific difficulty they face now. Mark assumptions."},
+    {"name": "Growth editor", "department": "marketing", "job": "author", "duty": "Write separately for each channel. Keep the product name and any links the user supplied."},
+    {"name": "Fact checker", "department": "qa", "job": "reviewer", "duty": "Find every promise without support and check that the invitation is clear."}
+  ]
+}

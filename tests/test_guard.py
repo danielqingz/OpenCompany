@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from opencompany.provider import NoGeneration
+from opencompany.provider import NoGeneration, Passing
 from opencompany.runtime import Company
 from test_runtime import GOAL, TEST_KEY, plan
 
@@ -115,7 +115,7 @@ class GuardTest(unittest.TestCase):
         self.assertFalse(any(x.startswith("再拆一层：再拆一层") for x in titles))
 
     def test_rate_limit_is_safe_to_retry_but_ambiguous_billing_requires_confirmation(self):
-        faults = iter([NoGeneration("平台拒绝了请求（429）：rate limited"), TimeoutError("dropped"), None])
+        faults = iter([Passing("平台拒绝了请求（429）：rate limited"), TimeoutError("dropped"), None])
         def call(tier, instructions, raw):
             fault = next(faults)
             if fault:

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "opencompany"
+description = "Your own AI company, on your own computer. You are the CEO."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Jiaqing Zhang" }]
+requires-python = ">=3.10"
+dependencies = []
+dynamic = ["version"]
+
+[project.scripts]
+opencompany = "opencompany.server:main"
+
+[project.urls]
+Homepage = "https://github.com/danielqingz/OpenCompany"
+Changelog = "https://github.com/danielqingz/OpenCompany/blob/main/CHANGELOG.md"
+
+[tool.setuptools]
+packages = ["opencompany"]
+
+[tool.setuptools.dynamic]
+version = { attr = "opencompany.__version__" }
+
+[tool.setuptools.package-data]
+opencompany = ["web/*", "web/templates/*.json", "web/templates/en/*.json"]

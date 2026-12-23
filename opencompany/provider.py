@@ -1,6 +1,7 @@
 """Model platforms, list prices and HTTP adapters. Pure text: no tools or retries."""
 from dataclasses import asdict, dataclass, replace
 import json
+import os
 import re
 import urllib.error
 import urllib.request
@@ -36,7 +37,10 @@ PLATFORMS = {
     "anthropic": dict(
         name="Anthropic", api="anthropic", base_url="https://api.anthropic.com/v1",
         pricing="https://platform.claude.com/docs/en/about-claude/pricing",
-        models=(("claude-haiku-5-5", "0.10", "0.50"), ("claude-opus-5-5", "4", "20"))),
+        # The first two stay the implicit pair. Prices of the later entries checked 2026-12-22.
+        models=(("claude-haiku-5-5", "0.10", "0.50"), ("claude-opus-5-5", "4", "20"),
+                ("claude-sonnet-5-6", "2", "10"), ("claude-opus-5-6", "4", "20"),
+                ("claude-fable-5-2", "8", "40"))),
     # Flash is $0.75 / $3.75 until 2026-12-31; the 2027 price is used so spend is never understated.
     "gemini": dict(
         name="Google Gemini", api="chat", base_url="https://generativelanguage.googleapis.com/v1beta/openai",
@@ -76,6 +80,19 @@ PLATFORMS = {
 }
 
 
+# Where each platform's own SDK looks for a key. A key found here is only ever sent to that
+# platform's fixed address, so the self-hosted "custom" entry deliberately has none.
+KEY_ENV = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY",
+           "deepseek": "DEEPSEEK_API_KEY", "xai": "XAI_API_KEY", "mistral": "MISTRAL_API_KEY",
+           "qwen": "DASHSCOPE_API_KEY", "zai": "ZAI_API_KEY", "groq": "GROQ_API_KEY",
+           "openrouter": "OPENROUTER_API_KEY"}
+
+
+def env_key(platform):
+    """The key exported in the shell that started the server, or an empty string."""
+    return os.environ.get(KEY_ENV.get(platform, ""), "").strip()
+
+
 def rate(price):
     if not isinstance(price, str) or not re.fullmatch(r"[0-9]{1,4}(\.[0-9]{1,2})?", price):
         raise ValueError("请输入每百万 tokens 的美元价格，最多两位小数")
@@ -91,6 +108,9 @@ def tiers(models):
 TIERS = tiers(PLATFORMS["openai"]["models"])
 
 
+MODEL_ID = r"[A-Za-z0-9._:/@-]{1,120}"
+
+
 def connection(id_, platform="openai", base_url=None, model=None, input_price=None, output_price=None):
     """One API account as stored with a project. Never contains the key."""
     if not isinstance(platform, str) or platform not in PLATFORMS:
@@ -101,11 +121,16 @@ def connection(id_, platform="openai", base_url=None, model=None, input_price=No
     if selected:
         match = next((item for item in models if item[0] == model), None)
         if not match:
-            raise ValueError("模型不属于所选平台")
+            # A model newer than this list is fine as long as the operator states its price.
+            if input_price is None or output_price is None:
+                raise ValueError("模型不属于所选平台")
+            if not isinstance(model, str) or not re.fullmatch(MODEL_ID, model):
+                raise ValueError("请填写模型 ID")
+            match = (model, input_price, output_price)
         # Both task sizes use the selected model's own rates.
         models = (match, match)
     if not models:
-        if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9._:/@-]{1,120}", model):
+        if not isinstance(model, str) or not re.fullmatch(MODEL_ID, model):
             raise ValueError("请填写模型 ID")
         free = platform == "ollama"
         models = ((model, "0" if free else input_price, "0" if free else output_price),) * 2
@@ -176,6 +201,13 @@ def usage_count(value):
 
 class NoGeneration(Exception):
     """Generation was not dispatched, or the platform rejected the request. Carries the reason."""
+    passing = False  # True when the same request is likely to work a little later.
+    bad_key = False  # True when the platform did not accept the API key.
+
+
+class Passing(NoGeneration):
+    """Rate limits, an overloaded platform or no connection. Nothing was generated."""
+    passing = True
 
 
 TOO_LONG = "输入超过这位成员单项任务的上限"
@@ -189,7 +221,7 @@ def counted(call, room):
         raise
     except Exception as error:
         reason = getattr(error, "reason", None) or type(error).__name__
-        raise NoGeneration(f"无法连接模型平台（{reason}）") from None
+        raise Passing(f"无法连接模型平台（{reason}）") from None
     if count > room:
         raise NoGeneration(TOO_LONG)
 
@@ -236,6 +268,7 @@ class Adapter:
     def __init__(self, key, base_url):
         self.key, self.base_url = key, base_url
         self.note = ""  # Why the last reply could not be used as it came, if it could not.
+        self.estimated = False  # The platform reported no usage, so the count is our own estimate.
 
     def headers(self):
         return {"Authorization": "Bearer " + self.key} if self.key else {}
@@ -250,8 +283,16 @@ class Adapter:
             with urllib.request.build_opener(NoRedirect()).open(req, timeout=timeout) as response:
                 return json.loads(response.read(2_000_000))
         except urllib.error.HTTPError as error:
+            # 503 and 529 mean the platform had no capacity to take the request. Other 5xx
+            # answers may arrive after generation has started, so they stay unconfirmed.
+            if error.code in (429, 503, 529):
+                raise Passing(self.rejection(error)) from None
             if 400 <= error.code < 500:  # Rejected before any generation: key, model or request.
-                raise NoGeneration(self.rejection(error)) from None
+                rejected = NoGeneration(self.rejection(error))
+                # Some platforms answer 400 or 403 for a wrong key, and say so in the message.
+                rejected.bad_key = error.code == 401 or error.code in (400, 403) and bool(
+                    re.search(r"api[ _-]?key", str(rejected), re.I))
+                raise rejected from None
             raise
 
     def send(self, route, body):
@@ -303,6 +344,8 @@ class OpenAI(Adapter):
             # the refusal costs nothing and the request goes again without it.
             try:
                 data = self.send("", dict(request, text={"format": {"type": "json_object"}}))
+            except Passing:
+                raise
             except NoGeneration:
                 data = self.send("", request)
         else:
@@ -346,7 +389,13 @@ class Anthropic(Adapter):
         body.update(max_tokens=tier.output, output_config={"effort": "low"})
         i = o = searches = 0
         for _ in range(4):  # The platform may pause a long tool loop. Resume it a few times at most.
-            data = self.post("/messages", body)
+            try:
+                data = self.post("/messages", body)
+            except NoGeneration as rejected:
+                if not o:
+                    raise
+                # Earlier rounds of this reply were billed. Never report them as free.
+                raise RuntimeError(str(rejected)) from None
             usage = data["usage"]
             i += sum(usage_count(usage.get(k) or 0) for k in
                      ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
@@ -378,8 +427,15 @@ class Chat(Adapter):
             "response_format": {"type": "json_object"},
             "messages": [{"role": "system", "content": instructions},
                          {"role": "user", "content": context}]})
-        usage = data["usage"]
-        i, o = usage_count(usage["prompt_tokens"]), usage_count(usage["completion_tokens"])
+        usage = data.get("usage") or {}
+        try:
+            i, o = usage_count(usage["prompt_tokens"]), usage_count(usage["completion_tokens"])
+        except (KeyError, TypeError, ValueError):
+            # Some compatible servers leave usage out. Keep the work and count on the high side,
+            # within the ceiling this task reserved.
+            text = str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+            i, o = estimate(instructions + context), min(tier.output, estimate(text))
+            self.estimated = True
         value = None
         try:
             choice = data["choices"][0]
@@ -400,5 +456,6 @@ def catalog():
     """What the launch form shows: names, default models, list prices and their source."""
     return {k: dict(name=p["name"], pricing=p.get("pricing"), needs_url="base_url" not in p,
                     needs_model="models" not in p, free=k == "ollama",
+                    env=KEY_ENV[k] if env_key(k) else "",  # The name only. The key never leaves the server.
                     models=[dict(model=m, input=i, output=o) for m, i, o in p.get("models", ())])
             for k, p in PLATFORMS.items()}

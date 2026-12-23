@@ -194,6 +194,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--field);padding:1
 #rule-fields textarea{display:block;width:100%;margin-top:.6rem;line-height:1.7}
 #rules-status{color:var(--muted);font-size:.875rem}
 #runs button{display:block;margin:.65rem 0;text-align:left;width:100%;overflow-wrap:anywhere}
+.record{display:flex;align-items:center;gap:.6rem}#runs .record>button:first-child{flex:1;min-width:0}#runs .record>button.quiet{width:auto}
 #runs button>small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:.25rem}
 #runs button .with-meta{flex-wrap:wrap;gap:.4rem}
 
@@ -206,6 +207,9 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--field);padding:1
 }
 @media(max-width:32rem){
   .fields,#setup .fields{grid-template-columns:1fr}
+  nav{gap:.15rem}
+  button.nav-action{padding:.4rem .42rem;white-space:nowrap}
+  .nav-action svg{display:none}
 }
 
 #add-api{border:0;background:transparent;color:var(--teal);padding:.55rem .2rem}
@@ -220,11 +224,14 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--field);padding:1
 .remove-api{font-size:1.35rem;border:0}
 .api-info{grid-column:1/-1;flex-wrap:wrap;gap:.25rem .75rem;font-size:.875rem;padding:.7rem .85rem;background:var(--raised);border-radius:.65rem}
 .api-info p{width:100%}
-.api input[placeholder^="接口"]{grid-column:1/-1}
+.api .api-url{grid-column:1/-1}
+.api.typed .api-model,.api.typed .api-price{order:1}
+.api.typed .api-info{order:2}
 .duties>div{display:flex;align-items:center;gap:.65rem;padding:.52rem 0;font-size:.95rem}
 .duties>div+div{border-top:1px solid var(--line)}
 .duties small{display:block;overflow-wrap:anywhere}
 .duties>div>small{margin-left:auto;max-width:42%}
+.duties .rate{white-space:nowrap}
 .duties .avatar{width:2.1rem;height:2.1rem}
 #chat{max-height:25rem;overflow:auto;font-size:.9rem;overscroll-behavior:contain}
 #chat strong{font-size:.82rem;color:var(--teal)}
@@ -234,6 +241,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--field);padding:1
  #api .api{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
  #api .api+.api{padding-top:.85rem;border-top:1px solid var(--line)}
  #api input[type=password]{grid-column:1/-1;grid-row:2;padding-right:4.5rem}
+ #api .api.typed .api-model{grid-column:1/-1}
  #api .api-tools{pointer-events:none;grid-column:2;grid-row:2;justify-content:flex-end;margin-right:.35rem}
  #api .api-tools button{pointer-events:auto;background:var(--paper)}
 }

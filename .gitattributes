@@ -1,0 +1,2 @@
+# Shell scripts and generated pages must keep LF on Windows too.
+* text=auto eol=lf

@@ -20,6 +20,29 @@ DUTIES = {
     "finance": "核算费用，列出假设及低成本替代方案。",
     "legal": "标记隐私、授权和未经证实的承诺。",
 }
+DUTIES_EN = {
+    "product": "Define the target user, the core need and the trade-offs of this round.",
+    "engineering": "Give a workable implementation. Point out key limits and behavior that needs checking.",
+    "design": "Work out the information hierarchy, visual style and interaction details.",
+    "qa": "Check edge cases and omissions with steps others can repeat.",
+    "data": "Separate facts from inference. Check data sources and definitions.",
+    "marketing": "Start from the audience's specific problem and make a clear invitation.",
+    "ops": "Organize the order of work, handoffs and dependencies.",
+    "hr": "Check the division of work, missing skills and alternatives.",
+    "finance": "Work out the costs, list assumptions and cheaper alternatives.",
+    "legal": "Flag privacy, licensing and unproven promises.",
+}
+# What an exported template says when the project itself has no public wording for it.
+WORDING = {
+    "zh": dict(duties=DUTIES, author="整合团队意见，交付可直接使用的完整成果。",
+               reviewer="逐项核对目标和验收标准，指出未解决的问题。", role="岗位 {}", web="应用工作室", document="创作工作室",
+               web_criteria="能离线打开，主要交互可用。", criteria="满足目标中的格式要求，逐项核对事实和链接。"),
+    "en": dict(duties=DUTIES_EN, author="Combine the team's input into finished work that can be used as it is.",
+               reviewer="Check the goal and criteria item by item and point out open problems.", role="Role {}",
+               web="App studio", document="Creative studio",
+               web_criteria="Opens offline and the main interactions work.",
+               criteria="Meets the format the goal asks for. Facts and links are checked one by one."),
+}
 
 
 def validate(value, keys=()):
@@ -55,9 +78,9 @@ def validate(value, keys=()):
                 delivery=value["delivery"], criteria=public(value["criteria"], 500), roles=seats)
 
 
-def gallery():
-    return [validate(json.loads(file.read_text(encoding="utf8")))
-            for file in sorted(DIRECTORY.glob("*.json"))]
+def gallery(lang="zh"):
+    folder = DIRECTORY / "en" if lang == "en" else DIRECTORY
+    return [validate(json.loads(file.read_text(encoding="utf8"))) for file in sorted(folder.glob("*.json"))]
 
 
 def share_draft(state):
@@ -74,24 +97,25 @@ def share_draft(state):
     reviewer = next((a for t in checks for a in others if a["id"] == t["agent"]),
                     next((a for a in others if a["department"] == "qa"), others[-1]))
     previous = run.get("template", {})
+    words = WORDING[run.get("lang", "zh")]
     roles = []
     for a in people:
         job = "author" if a == author else "reviewer" if a == reviewer else "support"
         dept = a["department"]
-        fallback = DUTIES[dept]
+        fallback = words["duties"][dept]
         if job == "author":
-            fallback = "整合团队意见，交付可直接使用的完整成果。"
+            fallback = words["author"]
         elif job == "reviewer":
-            fallback = "逐项核对目标和验收标准，指出未解决的问题。"
+            fallback = words["reviewer"]
         name = a["name"]
         if personal(name):
-            name = f"岗位 {len(roles)+1}"
+            name = words["role"].format(len(roles) + 1)
         roles.append(dict(name=name, department=dept, job=job,
                           duty=a.get("template_duty", fallback)))
     web = run.get("delivery") == "web"
-    return dict(format=FORMAT, title=previous.get("title", "应用工作室" if web else "创作工作室"),
+    return dict(format=FORMAT, title=previous.get("title", words["web" if web else "document"]),
                 delivery="web" if web else "document", example=previous.get("example", ""),
-                criteria=previous.get("criteria", "能离线打开，主要交互可用。" if web else "满足目标中的格式要求，逐项核对事实和链接。"),
+                criteria=previous.get("criteria", words["web_criteria" if web else "criteria"]),
                 roles=roles)
 
 

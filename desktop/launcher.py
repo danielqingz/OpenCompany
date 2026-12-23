@@ -11,17 +11,7 @@ from urllib.request import ProxyHandler, build_opener
 import certifi
 import webview
 
-from opencompany.server import local_server
-
-
-def data_dir():
-    if sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support"
-    else:
-        base = Path(os.environ["LOCALAPPDATA"])
-    root = base / "OpenCompany"
-    root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    return root
+from opencompany.server import data_dir, local_server
 
 
 def launch(root, smoke=False, ui_test=False, browser=False):
