@@ -16,7 +16,8 @@ from .decisions import affected
 from .delivery import target
 from .library import Library, gather, no_secrets
 from .office import BackOffice
-from .provider import Tier, connect, connection, env_key, tool_reserve, with_tools
+from .provider import (Tier, connect, connection, env_key, tool_reserve, with_tools,
+                       token_limits as check_token_limits, LIMITS as MODEL_LIMITS)
 from .results import Results
 from .rules import LIMITS, PROCEDURES, clean, defaults
 from .sample import SAMPLE_GOAL
@@ -61,10 +62,17 @@ class Company(Scheduler, Briefing, Results, Staffing, BackOffice, Library):
             c.execute("CREATE TABLE IF NOT EXISTS materials (company TEXT, name TEXT, text TEXT, read INTEGER)")
             c.execute("CREATE TABLE IF NOT EXISTS intake (run TEXT, n INTEGER, text TEXT)")
             edited = dict(c.execute("SELECT name, text FROM rules"))
+            limit_row = c.execute("SELECT value FROM settings WHERE name='token_limits'").fetchone()
             row = c.execute("SELECT state FROM runs ORDER BY seq DESC LIMIT 1").fetchone()
         self.state = json.loads(row[0]) if row else copy.deepcopy(EMPTY)
         # Only what the operator changed is stored. Everything else follows the shipped defaults.
         self.edited = {k: v for k, v in edited.items() if k in LIMITS}
+        self.token_limits = dict(total=None, output=None)
+        if limit_row:
+            try:
+                self.token_limits = check_token_limits(json.loads(limit_row[0]))
+            except (ValueError, TypeError):
+                pass
         r = self.state["run"]
         self.firm = self.load_firm()
         if r and "connections" not in r:  # Projects saved before multiple platforms.
@@ -245,21 +253,62 @@ class Company(Scheduler, Briefing, Results, Staffing, BackOffice, Library):
         r = self.state["run"]
         return max(self.effort()["tasks"], (r["team_size"] - 1) if r.get("team_size") else 0)
 
+    def limited(self, tier):
+        """Apply the operator's Advanced token limits; unlimited is stored as None."""
+        total, output = self.token_limits.get("total"), self.token_limits.get("output")
+        if total == "unlimited":
+            tier = replace(tier, salary=None)
+        elif total is not None:
+            tier = replace(tier, salary=total)
+        if output == "unlimited":
+            tier = replace(tier, output=None)
+        elif output is not None:
+            tier = replace(tier, output=output)
+        if tier.salary is not None and tier.output is not None and tier.output > tier.salary:
+            if output is None:  # Total lowered below the shipped output default: keep room for input.
+                tier = replace(tier, output=max(64, tier.salary // 2))
+            else:
+                tier = replace(tier, output=tier.salary)
+        return tier
+
     def tier(self, a, name=None, tools=None):
         conn = self.conn(a["provider"])
-        tier = Tier(**conn["tiers"][name or a["tier"]])
+        tier = self.limited(Tier(**conn["tiers"][name or a["tier"]]))
         # With tools switched on for the company, members on a platform that offers them get more room.
         wanted = self.state["run"].get("tools") if tools is None else tools
         return with_tools(tier, conn["api"]) if wanted else tier
 
-    def task_tier(self, t, a, name=None):
-        tier = self.tier(a, name, tools=bool(self.state["run"].get("tools"))
+    def base_tier(self, t, a, name=None):
+        return self.tier(a, name, tools=bool(self.state["run"].get("tools"))
                          and t["id"] != "plan" and not t.get("intake"))
-        if not t.get("direct"):
+
+    def task_output(self, t, cap):
+        """Initial output budget by task type, or the raised budget after a truncated reply.
+        cap is the member's configured maximum; None means unlimited (let the platform decide)."""
+        boosted = t.get("output_limit")
+        if boosted is not None:
+            return boosted if cap is None else min(cap, boosted)
+        if t.get("direct"):
+            base = 2048 if t.get("final") else 1024
+            return base if cap is None else min(cap, base)
+        if cap is None:
+            return None
+        if t.get("final"):
+            return cap
+        if t.get("intake"):
+            return min(cap, 4000)
+        return min(cap, 8000)  # planning, ordinary work and review leave room to double on truncation
+
+    def task_tier(self, t, a, name=None):
+        tier = self.base_tier(t, a, name)
+        output = self.task_output(t, tier.output)
+        if output == tier.output:
             return tier
-        # Limit output without shrinking the space for the original request or feedback.
-        output = min(tier.output, 2048 if t.get("final") else 1024)
-        return replace(tier, output=output, salary=tier.salary - tier.output + output)
+        salary = tier.salary
+        if salary is not None and tier.output is not None and output is not None:
+            # Preserve the input room while changing the output budget.
+            salary = salary - tier.output + output
+        return replace(tier, output=output, salary=salary)
 
     def reservation(self, t, a):
         tier = self.task_tier(t, a)
@@ -345,12 +394,15 @@ class Company(Scheduler, Briefing, Results, Staffing, BackOffice, Library):
     def rules_view(self, lang="zh"):
         with self.cv:
             return dict(rules=self.rulebook(lang), edited=sorted(self.edited), limits=LIMITS,
-                        names={"charter": "公司章程", **{k: name for k, (name, _) in PROCEDURES.items()}})
+                        names={"charter": "公司章程", **{k: name for k, (name, _) in PROCEDURES.items()}},
+                        token_limits=dict(self.token_limits),
+                        token_defaults={k: dict(total=v[0], output=v[1]) for k, v in MODEL_LIMITS.items()})
 
-    def rules(self, rules=None, reset=None):
+    def rules(self, rules=None, reset=None, token_limits=None):
         """Change the charter or procedures, or put named ones back to the default.
         Applies to model calls dispatched from now on, in this project and later ones."""
-        if not isinstance(rules or {}, dict) or not isinstance(reset or [], list):
+        if (not isinstance(rules or {}, dict) or not isinstance(reset or [], list)
+                or (token_limits is not None and not isinstance(token_limits, dict))):
             raise ValueError("请求格式无效")
         with self.cv:
             shipped = [defaults(), defaults("en")]
@@ -362,15 +414,32 @@ class Company(Scheduler, Briefing, Results, Staffing, BackOffice, Library):
                     edited[name] = text
             for name in reset or []:
                 edited.pop(name, None)
-            if edited == self.edited:
+            limits = self.token_limits
+            if token_limits is not None:
+                if token_limits.keys() - {"total", "output"}:
+                    raise ValueError("无效的额度设置")
+                limits = check_token_limits({**self.token_limits,
+                                             **{k: token_limits[k] for k in token_limits}})
+            rules_changed, limits_changed = edited != self.edited, limits != self.token_limits
+            if not (rules_changed or limits_changed):
                 return
             with closing(sqlite3.connect(self.db)) as c, c:
-                c.execute("DELETE FROM rules")
-                c.executemany("INSERT INTO rules(name, text) VALUES(?, ?)", edited.items())
-            self.edited = edited
+                if rules_changed:
+                    c.execute("DELETE FROM rules")
+                    c.executemany("INSERT INTO rules(name, text) VALUES(?, ?)", edited.items())
+                if limits_changed:
+                    c.execute("INSERT INTO settings(name, value) VALUES('token_limits', ?) "
+                              "ON CONFLICT(name) DO UPDATE SET value=excluded.value", (json.dumps(limits),))
             r = self.state["run"]
-            if r and r["status"] not in TERMINAL:
-                self.event("rules_updated", "CEO 更新了公司制度")
+            if rules_changed:
+                self.edited = edited
+                if r and r["status"] not in TERMINAL:
+                    self.event("rules_updated", "CEO 更新了公司制度")
+            if limits_changed:
+                self.token_limits = limits
+                if r and r["status"] not in TERMINAL:
+                    self.event("limits_updated", "CEO 更新了模型 token 额度")
+            if (rules_changed or limits_changed) and r and r["status"] not in TERMINAL:
                 self.save()
 
     def language(self):

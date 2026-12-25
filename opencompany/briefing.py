@@ -2,7 +2,7 @@
 import json
 
 from .delivery import interactive
-from .provider import TOOL_OVERHEAD, TOOL_ROOM, estimate, light, shorten
+from .provider import TOOL_OVERHEAD, TOOL_ROOM, estimate, input_room, light, shorten
 from .review import feedback_items, opening_edit, split_first
 from .rules import prompt
 from .workflow import reserve_for
@@ -125,8 +125,10 @@ class Briefing:
         """Make the request fit this member's input room instead of failing the task: drop background
         first, then shorten the work handed over, keeping its opening and end."""
         weigh = estimate if self.conn(a["provider"])["api"] == "chat" else light
-        room = (tier.salary - tier.output - (TOOL_ROOM + TOOL_OVERHEAD if tier.tools else 0)
-                - weigh(prompt(t, a, self.rulebook(), tier.tools)) - 400)
+        ceiling = input_room(tier, TOOL_ROOM + TOOL_OVERHEAD if tier.tools else 0)
+        if ceiling is None:  # Unlimited total tokens: nothing to trim for.
+            return
+        room = ceiling - weigh(prompt(t, a, self.rulebook(), tier.tools)) - 400
         size = lambda: weigh(json.dumps(data, ensure_ascii=False))
         if size() <= room:
             return

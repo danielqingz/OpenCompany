@@ -17,10 +17,58 @@ class Tier:
     tools: bool = False  # may search the web and run code in the platform's sandbox
 
 
-# Output includes any reasoning tokens. 3000 proved too small for a real deliverable in Chinese.
-# The fixed prompt, the rules and the tool definitions already take several thousand input tokens,
-# so the input side needs real room for the work being handed over.
-LIMITS = {"standard": (24000, 6000), "senior": (40000, 8000)}
+# Output includes any reasoning tokens. Reasoning models can spend most of a small output budget
+# before writing the JSON answer, so the shipped default leaves real room for both. Operators can
+# override both numbers (or set either to unlimited) in Advanced settings. None means unlimited.
+LIMITS = {"standard": (48000, 16000), "senior": (96000, 32000)}
+MIN_TOKENS, MAX_TOKENS = 64, 2_000_000
+# Reservations must stay finite even when an operator removes a hard cap.
+FALLBACK_INPUT = LIMITS["standard"][0] - LIMITS["standard"][1]
+FALLBACK_OUTPUT = LIMITS["standard"][1]
+# Anthropic's Messages API requires a numeric max_tokens even when the operator sets no limit.
+ANTHROPIC_UNLIMITED = 64000
+
+
+def token_setting(value, label):
+    """Parse one advanced limit: None means the shipped default, 'unlimited' means no cap."""
+    if value is None or value == "":
+        return None
+    if value == "unlimited":
+        return "unlimited"
+    if isinstance(value, bool):
+        raise ValueError("{}须为整数，或设为无上限".format(label))
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,7}", value):
+        value = int(value)
+    if type(value) is not int or not MIN_TOKENS <= value <= MAX_TOKENS:
+        raise ValueError("{}须为 {}–{} 的整数，或设为无上限".format(label, MIN_TOKENS, MAX_TOKENS))
+    return value
+
+
+def token_limits(values):
+    """Validate the operator's token limit settings, using None for each default."""
+    if not isinstance(values, dict) or values.keys() - {"total", "output"}:
+        raise ValueError("无效的额度设置")
+    total = token_setting(values.get("total"), "最大总 tokens")
+    output = token_setting(values.get("output"), "最大输出 tokens")
+    if isinstance(total, int) and isinstance(output, int) and output > total:
+        raise ValueError("最大输出 tokens 不能超过最大总 tokens")
+    return dict(total=total, output=output)
+
+
+def reserve_tokens(tier):
+    """Tokens assumed for a task's cost reservation. Unlimited limits fall back to a soft estimate."""
+    if tier.salary is None:
+        return FALLBACK_INPUT, FALLBACK_OUTPUT if tier.output is None else tier.output
+    if tier.output is None:
+        return 0, tier.salary  # The finite total cap still bounds the bill; all of it could be output.
+    return tier.salary - tier.output, tier.output
+
+
+def input_room(tier, overhead=0):
+    """Input tokens accepted before dispatch; None when the total limit is unlimited."""
+    if tier.salary is None:
+        return None
+    return max(0, tier.salary - (tier.output or 0) - overhead)
 
 # Standard pay-as-you-go USD list prices per 1M tokens (input, output), read from each
 # pricing page on 2026-12-15. No cache, batch or regional adjustments. Check before use.
@@ -157,7 +205,10 @@ TOOL_FEES = {"openai": dict(search=25_000, sandbox=30_000, calls=3),
 
 
 def with_tools(tier, api):
-    return replace(tier, salary=tier.salary + TOOL_ROOM, tools=True) if api in TOOL_FEES else tier
+    if api not in TOOL_FEES:
+        return tier
+    salary = None if tier.salary is None else tier.salary + TOOL_ROOM
+    return replace(tier, salary=salary, tools=True)
 
 
 def tool_reserve(api):
@@ -222,7 +273,7 @@ def counted(call, room):
     except Exception as error:
         reason = getattr(error, "reason", None) or type(error).__name__
         raise Passing(f"无法连接模型平台（{reason}）") from None
-    if count > room:
+    if room is not None and count > room:
         raise NoGeneration(TOO_LONG)
 
 
@@ -260,8 +311,27 @@ def shorten(text, keep):
     """Keep the opening and the end of a long document, and say how much was left out."""
     if len(text) <= keep:
         return text
-    head, tail = keep * 7 // 10, keep * 3 // 10
-    return f"{text[:head]}\n…（中间略去 {len(text) - head - tail} 字）…\n{text[len(text) - tail:]}"
+    target = keep
+    while True:
+        head, tail = target * 7 // 10, target * 3 // 10
+        omitted = len(text) - head - tail
+        out = f"{text[:head]}\n…（中间略去 {omitted} 字）…\n{text[len(text) - tail:]}"
+        if len(out) < len(text) and len(out) <= keep:
+            return out
+        if target == 0:
+            return out
+        target = max(0, target - max(32, len(out) - keep))
+
+
+def reasoning_tokens(usage):
+    """Reasoning/thinking tokens are billed as output where the platform reports them separately."""
+    for key, field in (("output_tokens_details", "reasoning_tokens"),
+                       ("completion_tokens_details", "reasoning_tokens"),
+                       ("output_tokens_details", "thinking_tokens")):
+        detail = usage.get(key)
+        if isinstance(detail, dict) and type(detail.get(field)) is int and detail[field] >= 0:
+            return detail[field]
+    return 0
 
 
 class Adapter:
@@ -269,6 +339,8 @@ class Adapter:
         self.key, self.base_url = key, base_url
         self.note = ""  # Why the last reply could not be used as it came, if it could not.
         self.estimated = False  # The platform reported no usage, so the count is our own estimate.
+        self.truncated = False  # The platform stopped because the output budget ran out.
+        self.reasoning = 0  # Reasoning/thinking tokens included in the reported output, when known.
 
     def headers(self):
         return {"Authorization": "Bearer " + self.key} if self.key else {}
@@ -328,6 +400,7 @@ class OpenAI(Adapter):
 
     def __call__(self, tier, instructions, context):
         # JSON mode requires the word JSON in the input itself, not only in the instructions.
+        self.truncated, self.reasoning = False, 0
         body = {"model": tier.model, "instructions": instructions, "input": "Context as JSON:\n" + context}
         extra = {}
         if tier.tools:  # JSON mode is left off with tools and the reply is parsed leniently instead.
@@ -336,9 +409,10 @@ class OpenAI(Adapter):
         else:
             body["text"] = {"format": {"type": "json_object"}}
         counted(lambda: self.send("/input_tokens", body),
-                tier.salary - tier.output - (TOOL_ROOM if tier.tools else 0))
-        request = dict(body, max_output_tokens=tier.output, store=False, service_tier="default",
-                       reasoning={"effort": "low"}, **extra)
+                input_room(tier, TOOL_ROOM if tier.tools else 0))
+        request = dict(body, store=False, service_tier="default", reasoning={"effort": "low"}, **extra)
+        if tier.output is not None:  # Unlimited leaves the ceiling to the platform's own model limit.
+            request["max_output_tokens"] = tier.output
         if tier.tools:
             # Ask for JSON mode with tools as well. If the platform refuses the combination,
             # the refusal costs nothing and the request goes again without it.
@@ -352,6 +426,7 @@ class OpenAI(Adapter):
             data = self.send("", request)
         usage = data["usage"]
         i, o = usage_count(usage["input_tokens"]), usage_count(usage["output_tokens"])
+        self.reasoning = reasoning_tokens(usage)
         value, fee = None, 0
         try:
             items = data["output"]
@@ -360,6 +435,7 @@ class OpenAI(Adapter):
                                            for c in item.get("content", []) if c.get("type") == "output_text"])
             else:
                 why = (data.get("incomplete_details") or {}).get("reason") or data.get("status")
+                self.truncated = why in ("max_output_tokens", "max_tokens", "length")
                 self.note = f"平台没有给出完整回复（{why}）"
             kinds = [item.get("type") for item in items]
             fee = (TOOL_FEES["openai"]["search"] * kinds.count("web_search_call")
@@ -375,6 +451,7 @@ class Anthropic(Adapter):
         return {"x-api-key": self.key, "anthropic-version": "2026-10-21"}
 
     def __call__(self, tier, instructions, context):
+        self.truncated, self.reasoning = False, 0
         messages = [{"role": "user", "content": context}]
         body = {"model": tier.model, "system": instructions, "messages": messages}
         if tier.tools:
@@ -384,9 +461,15 @@ class Anthropic(Adapter):
                               "max_content_tokens": 6000},
                              {"type": "code_execution_20260521", "name": "code_execution"}]
         counted(lambda: self.post("/messages/count_tokens", body),
-                tier.salary - tier.output - 64 - (TOOL_ROOM if tier.tools else 0))
+                input_room(tier, 64 + (TOOL_ROOM if tier.tools else 0)))
         # Thinking cannot be switched off on current models and is billed as output.
-        body.update(max_tokens=tier.output, output_config={"effort": "low"})
+        if tier.output is not None:
+            max_tokens = tier.output
+        elif tier.salary is not None:
+            max_tokens = min(tier.salary, ANTHROPIC_UNLIMITED)
+        else:
+            max_tokens = ANTHROPIC_UNLIMITED
+        body.update(max_tokens=max_tokens, output_config={"effort": "low"})
         i = o = searches = 0
         for _ in range(4):  # The platform may pause a long tool loop. Resume it a few times at most.
             try:
@@ -400,6 +483,7 @@ class Anthropic(Adapter):
             i += sum(usage_count(usage.get(k) or 0) for k in
                      ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
             o += usage_count(usage["output_tokens"])
+            self.reasoning += reasoning_tokens(usage)
             searches += usage_count((usage.get("server_tool_use") or {}).get("web_search_requests") or 0)
             if data.get("stop_reason") != "pause_turn":
                 break
@@ -413,6 +497,7 @@ class Anthropic(Adapter):
             except (KeyError, TypeError):
                 pass
         else:
+            self.truncated = data.get("stop_reason") == "max_tokens"
             self.note = f'平台没有给出完整回复（{data.get("stop_reason")}）'
         return value, i, o, TOOL_FEES["anthropic"]["search"] * searches
 
@@ -420,21 +505,26 @@ class Anthropic(Adapter):
 class Chat(Adapter):
     """OpenAI-compatible Chat Completions, the format most platforms and local servers accept."""
     def __call__(self, tier, instructions, context):
-        if estimate(instructions + context) + tier.output > tier.salary:
+        self.truncated, self.reasoning = False, 0
+        room = input_room(tier)
+        if room is not None and estimate(instructions + context) > room:
             raise NoGeneration(TOO_LONG)
-        data = self.post("/chat/completions", {
-            "model": tier.model, "max_tokens": tier.output,
-            "response_format": {"type": "json_object"},
-            "messages": [{"role": "system", "content": instructions},
-                         {"role": "user", "content": context}]})
+        body = {"model": tier.model, "response_format": {"type": "json_object"},
+                "messages": [{"role": "system", "content": instructions},
+                             {"role": "user", "content": context}]}
+        if tier.output is not None:
+            body["max_tokens"] = tier.output
+        data = self.post("/chat/completions", body)
         usage = data.get("usage") or {}
+        self.reasoning = reasoning_tokens(usage)
         try:
             i, o = usage_count(usage["prompt_tokens"]), usage_count(usage["completion_tokens"])
         except (KeyError, TypeError, ValueError):
             # Some compatible servers leave usage out. Keep the work and count on the high side,
             # within the ceiling this task reserved.
             text = str(((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
-            i, o = estimate(instructions + context), min(tier.output, estimate(text))
+            guess = estimate(text)
+            i, o = estimate(instructions + context), min(tier.output, guess) if tier.output is not None else guess
             self.estimated = True
         value = None
         try:
@@ -442,6 +532,7 @@ class Chat(Adapter):
             if choice.get("finish_reason") == "stop":
                 value, self.note = answer([choice["message"]["content"]])
             else:
+                self.truncated = choice.get("finish_reason") == "length"
                 self.note = f'平台没有给出完整回复（{choice.get("finish_reason")}）'
         except (KeyError, IndexError, TypeError, ValueError):
             pass

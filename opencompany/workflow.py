@@ -1,7 +1,7 @@
 """Validation and model contracts for a single project."""
 import re
 from datetime import datetime, timezone
-from .provider import cost, connection
+from .provider import cost, connection, reserve_tokens
 from .review import URL, urls, required_urls
 
 DEPARTMENTS = ("product", "engineering", "design", "qa", "data", "legal",
@@ -253,7 +253,8 @@ def attach_reviews(t, tasks):
 
 
 def reserve_for(tier):
-    return cost(tier, tier.salary - tier.output, tier.output)
+    inputs, outputs = reserve_tokens(tier)
+    return cost(tier, inputs, outputs)
 
 
 def check_text(text, keys=()):

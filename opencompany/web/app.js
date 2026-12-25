@@ -1043,7 +1043,8 @@ function render(s) {
   list('ledger',s.ledger.slice().reverse(),l=>{
     const line=statusRow(title(l.task),label(l.status),(l.model?l.model+'  ':'')+
       tr('输入 ')+(l.input??'—')+tr(' / 输出 ')+(l.output??'—')+' tokens  '+(l.estimated?tr('平台未报用量，按估算  '):'')+
-      (l.tools?tr('工具 ')+usd(l.tools)+'  ':'')+usd(l.cost));
+      (l.tools?tr('工具 ')+usd(l.tools)+'  ':'')+(l.truncated?tr('输出被截断')+'  ':'')+
+      (l.reasoning?tr('思考 ')+l.reasoning+' tokens  ':'')+usd(l.cost));
     if(l.status==='uncertain'&&l.attempt_id&&!archive)line.append(button(tr('确认未扣费'),()=>{
       if(confirm(tr('已在平台账单里核对，这次请求没有扣费？将释放预留 ')+usd(l.reservation)+tr('。')))
         action('/release',{run_id:r.id,attempt_id:l.attempt_id});
@@ -1387,6 +1388,20 @@ function showRules(view) {
     ruleBoxes.set(name,box);
     return field;
   }));
+  if(view.token_limits)showTokenLimits(view);
+}
+function showTokenLimits(view) {
+  const cfg=view.token_limits||{}, defs=view.token_defaults||{}, s=defs.standard||{}, d=defs.senior||{};
+  const hint=field=>defs.standard?tr('默认 常规 ')+s[field]+tr(' / 资深 ')+d[field]:'';
+  const fill=(value,box,inp,placeholder)=>{
+    const unlimited=value==='unlimited';
+    $(box).checked=unlimited;
+    $(inp).value=unlimited||value==null?'':String(value);
+    $(inp).disabled=unlimited;
+    $(inp).placeholder=placeholder;
+  };
+  fill(cfg.total,'limit-total-unlimited','limit-total',hint('total')||tr('留空沿用默认'));
+  fill(cfg.output,'limit-output-unlimited','limit-output',hint('output')||tr('留空沿用默认'));
 }
 async function saveRules(body) {
   $('rules-status').textContent=tr('正在保存…');
@@ -1396,15 +1411,46 @@ async function saveRules(body) {
     $('rules-status').textContent=tr('已保存');
   }catch(e){$('rules-status').textContent=e.message;}
 }
+async function saveTokenLimits(body) {
+  $('limits-status').textContent=tr('正在保存…');
+  try{
+    await request('/rules',body);
+    showRules(await request('/rules'+english));
+    $('limits-status').textContent=tr('已保存');
+  }catch(e){$('limits-status').textContent=e.message;}
+}
 $('rules').onsubmit=e=>{
   e.preventDefault();
   saveRules({rules:Object.fromEntries([...ruleBoxes].map(([name,box])=>[name,box.value]))});
+};
+for(const [box,inp] of [['limit-total-unlimited','limit-total'],['limit-output-unlimited','limit-output']]){
+  $(box).onchange=()=>{
+    $(inp).disabled=$(box).checked;
+    if($(box).checked)$(inp).value='';
+  };
+}
+$('token-limits').onsubmit=e=>{
+  e.preventDefault();
+  const read=(box,inp)=>{
+    if($(box).checked)return 'unlimited';
+    const text=$(inp).value.trim();
+    if(!text)return null;
+    if(!/^[0-9]+$/.test(text))return NaN;
+    return Number(text);
+  };
+  const token_limits={total:read('limit-total-unlimited','limit-total'),output:read('limit-output-unlimited','limit-output')};
+  if(Object.values(token_limits).some(Number.isNaN)){
+    $('limits-status').textContent=tr('请输入整数 tokens，或勾选无上限');
+    return;
+  }
+  saveTokenLimits({token_limits});
 };
 $('advanced-toggle').onclick=async()=>{
   const panel=$('advanced');
   panel.hidden=!panel.hidden;
   $('advanced-toggle').setAttribute('aria-expanded',String(!panel.hidden));
   $('rules-status').textContent='';
+  $('limits-status').textContent='';
   if(!panel.hidden){
     try{showRules(await request('/rules'+english));}
     catch(e){$('rules-status').textContent=e.message;}

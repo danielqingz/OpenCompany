@@ -153,7 +153,7 @@ class Handler(BaseHTTPRequestHandler):
                   "/api/company/next": ("advance", set(), {"goal", "budget", "delivery", "based_on"}),
                   "/api/company/assign": ("assign", {"id_", "member", "provider"}, set()),
                   "/api/settings": ("settings", {"lang"}, set()),
-                  "/api/rules": ("rules", set(), {"rules", "reset"}),
+                  "/api/rules": ("rules", set(), {"rules", "reset", "token_limits"}),
                   "/api/company/rename": ("rename", {"run_id", "company_name"}, set()),
                   "/api/company/release": ("release", {"run_id", "attempt_id"}, set()),
                   "/api/company/delete": ("delete", {"run_id"}, set()),

@@ -175,6 +175,25 @@ const EN={
 '网页不能嵌入其他页面、修改安全策略或自动跳转':'the page may not embed other pages, change the security policy or redirect','请移除外部链接和资源。style.css 和 app.js 由系统自动载入':'remove external links and resources. style.css and app.js load automatically','必须交付 files.index.html，可另附 style.css 和 app.js':'files.index.html is required. style.css and app.js are optional',
 '请精简应用源码至 32000 字符以内':'keep the app source under 32000 characters','源码包含空字符':'the source contains null characters','没有完整的 index.html。请返回可直接运行的 HTML 源码，不能交计划或报告':'there is no complete index.html. Return runnable HTML, not a plan or report','独立 CSS 或 JS 文件不能含结束标签':'separate CSS or JS files may not contain closing tags',
 'HTML 缺少 body 或脚本未闭合':'the HTML has no body or an unclosed script','交互应用缺少 JavaScript，请实现核心操作':'the interactive app has no JavaScript for its main actions','请在 index.html 包含完整的 head':'index.html needs a complete head',
+// Token limits in Advanced settings and truncation recovery
+'模型额度':'Model limits','最大总 tokens':'Maximum total tokens','最大输出 tokens':'Maximum output tokens','默认':'Default',
+'输入 + 输出，每项任务':'Input + output, per task','包含模型思考 tokens':'Includes model thinking tokens',
+'最大总 tokens 无上限':'No cap on total tokens','最大输出无上限':'No cap on output tokens','保存额度':'Save limits',
+'单项任务可用的最大 tokens。留空沿用默认；设为无上限后由模型平台自己决定，仍按实际用量计入薪资预算，并保留预留估算。':'Maximum tokens one task may use. Leave blank for the default. Unlimited lets the platform decide; actual usage still counts against the pay budget, and a reservation is kept.',
+'留空沿用默认':'Blank uses the default','默认 常规 ':'Default standard ',' / 资深 ':' / senior ','输出被截断':'Output cut off','思考 ':'Thinking ',
+'请输入整数 tokens，或勾选无上限':'Enter a whole number of tokens, or tick unlimited',
+'{}须为整数，或设为无上限':'{0} must be a whole number, or unlimited',
+'{}须为 {}–{} 的整数，或设为无上限':'{0} must be a whole number from {1} to {2}, or unlimited',
+'无效的额度设置':'Invalid token limit settings','最大输出 tokens 不能超过最大总 tokens':'Maximum output tokens cannot exceed maximum total tokens',
+'CEO 更新了模型 token 额度':'The CEO updated model token limits',
+'工具调用':'Tool calls','无上限额度':'Usage with unlimited limits','平台上限':'platform limit',
+'{}使这项任务超出预留 {} 微美元':'{0} raised this task {1} microdollars over its reservation',
+'输出达到上限（{}）被截断（{}）':'Output hit the limit ({0}) and was cut off ({1})',
+'模型 {}':'Model {0}','实际输出 {} tokens':'Actual output {0} tokens','其中思考 {} tokens':'Including {0} thinking tokens',
+'模型返回的内容不符合要求：{}。{}':'The model’s reply did not meet the requirements: {0}. {1}',
+'输出达到上限（{} tokens）被截断，已把这项任务的输出额度提高到 {} tokens 后重试（第 {} 次）':'Output hit the limit ({0} tokens) and was cut off. Retrying with this task’s output budget raised to {1} tokens (attempt {2})',
+'上次输出达到上限（{} tokens）被截断，这次输出额度已提高到 {} tokens。请直接返回完整的 JSON 对象，减少不必要的思考。':'The previous output hit the limit ({0} tokens) and was cut off. This attempt has {1} output tokens. Return the complete JSON object directly and think less.',
+'已自动重试 {} 次；可在「高级」里调高最大总 tokens 或最大输出（也可设为无上限），或换一个模型后重试。':'Retried automatically {0} time(s). Raise the maximum total or output tokens in Advanced (either can be unlimited), or retry with another model.',
 };
 const root=document.documentElement;
 const saved=root?.getAttribute?.('data-lang');

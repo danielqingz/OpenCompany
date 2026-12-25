@@ -100,13 +100,15 @@ class GuardTest(unittest.TestCase):
                 return data, 100, 50
             return call
         c = Company(self.db, factory, background=False)
+        c.rules(token_limits={"total": 26000, "output": 8000})
         c.start(GOAL, TEST_KEY, "5")
         for _ in range(60):
             if not c.tick():
                 break
         self.assertEqual(c.state["inbox"][-1]["kind"], "acceptance")  # 16,000-character drafts did not sink it.
         handed = seen["审核招募文字"]["dependencies"][0]
-        self.assertLess(len(handed), 16000)
+        original = "招募文字 v1: 开头。" + "很长的方案正文。" * 2000 + "结尾。"
+        self.assertLess(len(handed), len(original))
         self.assertTrue("开头。" in handed and handed.endswith("结尾。") and "中间略去" in handed)
         self.assertIn("shortened", seen["审核招募文字"])
         self.assertIn("shortened", [e["kind"] for e in c.state["events"]])

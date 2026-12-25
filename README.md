@@ -130,6 +130,7 @@ A one-line slogan is not treated like a big project. Team size and effort are au
 **Also in the box:**
 
 - **Company rules**: one charter and five procedures, all plain text, editable under **Advanced**.
+- **Model limits**: set max total tokens and max output per task under **Advanced**, including unlimited; truncated replies retry with a larger budget.
 - **Pay ledger** shows each version’s estimated cost. Expand it for preparation, drafting, review and legal. Unconfirmed charges stay separate until you check the bill and release them.
 - **Change things mid-run**: add an agent, switch a model, add material. No restart.
 - **Retry a review** without regenerating the draft. Rate limits and overloaded platforms are retried automatically, up to twice. A timeout with unknown charges waits for your decision.
