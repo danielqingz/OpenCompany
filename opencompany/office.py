@@ -68,7 +68,7 @@ class BackOffice:
 
     def cheapest(self, level):
         usable = [c for c in self.state["run"]["connections"] if self.has_key(c)]
-        return min(usable, key=lambda c: reserve_for(Tier(**c["tiers"][level])))
+        return min(usable, key=lambda c: reserve_for(self.limited(Tier(**c["tiers"][level]))))
 
     def switch(self, a, level):
         a.update(agent(a["id"], a["name"], a["department"], level, self.cheapest(level)))

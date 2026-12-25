@@ -14,6 +14,9 @@ from .workflow import MAX_INBOX, timestamp
 
 
 class Scheduler:
+    # A truncated reply can be retried with a larger output budget (doubling, up to the operator's cap).
+    TRUNCATION_RETRIES = 2
+
     def ready_to_assemble(self, final):
         if final.get("supersedes"):
             return True
@@ -186,11 +189,15 @@ class Scheduler:
                 return False
             entry["dispatched"] = True
         uncertain, reason, value, i, o, fee = False, None, None, 0, 0, 0
+        truncated, reasoning = False, 0
         try:
             value, i, o, *fees = provider(tier, prompt(t, a, self.rulebook(), tier.tools), context)
             usage_count(i)
             usage_count(o)
             fee = usage_count(fees[0]) if fees else 0
+            truncated = bool(getattr(provider, "truncated", False))
+            counted = getattr(provider, "reasoning", 0)
+            reasoning = counted if type(counted) is int and counted >= 0 else 0
         except NoGeneration as rejected:
             value, i, o, reason = None, 0, 0, rejected
         except Exception:
@@ -200,13 +207,15 @@ class Scheduler:
                 if entry["status"] != "reserved":
                     self.late(t, tier, entry, i, o, fee, uncertain)
                 else:
-                    self.settle(t, a, tier, entry, value, i, o, fee, uncertain, reason, provider)
+                    self.settle(t, a, tier, entry, value, i, o, fee, uncertain, reason, provider,
+                                truncated, reasoning)
             except Exception as error:  # Never leave a member "working" because of a bug here.
                 self.crashed(error, t, a, entry)
             self.cv.notify_all()
         return True
 
-    def settle(self, t, a, tier, entry, value, i, o, fee, uncertain, rejected, provider):
+    def settle(self, t, a, tier, entry, value, i, o, fee, uncertain, rejected, provider,
+               truncated=False, reasoning=0):
         r = self.state["run"]
         reason, note = str(rejected or ""), getattr(provider, "note", "")
         a["status"] = "idle"
@@ -218,12 +227,18 @@ class Scheduler:
             actual = cost(tier, i, o) + fee
             r["held"] -= entry["reservation"]
             r["spent"] += actual
+            truncated = truncated or (value is None and tier.output is not None and o >= tier.output)
+            extra = {}
+            if truncated:
+                extra["truncated"] = True
+            if reasoning:
+                extra["reasoning"] = reasoning
             entry.update(status="settled", input=i, output=o, cost=actual, **(dict(tools=fee) if fee else {}),
-                         **(dict(estimated=True) if getattr(provider, "estimated", False) else {}))
-            if tier.tools and actual > entry["reservation"]:
-                # Tool loops are hard to bound in advance. Record the overrun and let the budget rules decide.
-                self.event("tool_overrun", f'工具调用使这项任务超出预留 {actual - entry["reservation"]} 微美元', t)
-            if not tier.tools and (i + o > tier.salary or o > tier.output or actual > entry["reservation"]):
+                         **(dict(estimated=True) if getattr(provider, "estimated", False) else {}), **extra)
+            over_salary = tier.salary is not None and i + o > tier.salary
+            over_output = tier.output is not None and o > tier.output
+            hard = tier.salary is not None and tier.output is not None
+            if not tier.tools and (over_salary or over_output or (hard and actual > entry["reservation"])):
                 r.update(status="paused", halted=True, stopping=True)
                 t["status"] = "failed"
                 self.keys.clear()
@@ -231,28 +246,62 @@ class Scheduler:
             elif r.get("stopping"):
                 t["status"] = "cancelled"
             else:
+                if actual > entry["reservation"]:
+                    # Tool loops and unlimited limits are hard to bound in advance. Record the overrun.
+                    self.event("tool_overrun" if tier.tools else "usage_overrun",
+                               f'{"工具调用" if tier.tools else "无上限额度"}使这项任务超出预留 '
+                               f'{actual - entry["reservation"]} 微美元', t)
                 try:
                     self.accept_atomically(t, value)
                 except (ValueError, TypeError, KeyError, AttributeError) as error:
                     # Say what was wrong with the reply: the adapter's note, or what the check tripped on.
                     wrong = note or (f"缺少 {error}" if isinstance(error, KeyError) else str(error))
-                    if value is None and o >= tier.output:
-                        wrong = f"输出达到上限（{tier.output} tokens）被截断"
+                    if truncated:
+                        limit = f"{tier.output} tokens" if tier.output is not None else "平台上限"
+                        facts = [f"模型 {tier.model}", f"实际输出 {o} tokens"]
+                        if reasoning:
+                            facts.append(f"其中思考 {reasoning} tokens")
+                        if note:
+                            facts.append(note)
+                        wrong = f"输出达到上限（{limit}）被截断（{'，'.join(facts)}）"
                     if rejected and rejected.passing and self.again(t, reason):
                         pass
                     elif rejected and rejected.bad_key and r["mode"] != "sample":
                         self.ask_key(t, a, reason, getattr(provider, "key", None))
+                    elif not reason and truncated and r["mode"] != "sample" and self.escalate(t, a, tier):
+                        pass
                     elif not reason and not t.get("attempts") and r["mode"] != "sample":
                         # One bad reply should not stop a company. Ask once more, saying what was wrong.
                         t.update(status="queued", attempts=1, format_error=wrong)
                         self.event("retrying", f"回复不可用（{wrong}），自动再试一次", t)
                     else:
                         t.update(status="failed", retryable=True)
-                        self.event("failed", reason or f"模型返回的内容不符合要求：{wrong}。已自动重试过一次，"
-                                                       "可以把任务写得更具体，或换一个模型后重试。", t)
+                        if truncated:
+                            retries = t.get("trunc_retries", 0) + t.get("attempts", 0)
+                            hint = (f"已自动重试 {retries} 次；可在「高级」里调高最大总 tokens 或最大输出"
+                                    "（也可设为无上限），或换一个模型后重试。")
+                        else:
+                            hint = "已自动重试过一次，可以把任务写得更具体，或换一个模型后重试。"
+                        self.event("failed", reason or f"模型返回的内容不符合要求：{wrong}。{hint}", t)
         if r.get("stopping") and not any(job["status"] == "running" for job in self.state["tasks"]):
             self.stop()
         self.save()
+
+    def escalate(self, t, a, tier):
+        """Retry a truncated reply with a larger output budget when the configured cap leaves room."""
+        tried, current = t.get("trunc_retries", 0), tier.output
+        cap = self.base_tier(t, a).output
+        if tried >= self.TRUNCATION_RETRIES or current is None:
+            return False  # Already uncapped, or the cap has no room left: retry once with a shorter hint.
+        next_output = current * 2 if cap is None else min(cap, current * 2)
+        if next_output <= current:
+            return False
+        t.update(status="queued", output_limit=next_output, trunc_retries=tried + 1,
+                 format_error=f"上次输出达到上限（{current} tokens）被截断，这次输出额度已提高到 "
+                              f"{next_output} tokens。请直接返回完整的 JSON 对象，减少不必要的思考。")
+        self.event("retrying", f"输出达到上限（{current} tokens）被截断，已把这项任务的输出额度提高到 "
+                               f"{next_output} tokens 后重试（第 {tried + 1} 次）", t)
+        return True
 
     def ask_key(self, t, a, why, used):
         """The platform refused the key. Forget that one key and wait for another, with the task

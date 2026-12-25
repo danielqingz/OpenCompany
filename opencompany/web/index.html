@@ -34,6 +34,20 @@
     <p class="hint">章程随每次模型调用发送，流程只发给对应的任务。保存后对之后的调用生效。</p>
     <form id="rules">
       <div id="rule-fields"></div>
+      <details id="token-limits" open>
+        <summary id="limit-title">模型额度</summary>
+        <p class="hint" id="token-limits-hint">单项任务可用的最大 tokens。留空沿用默认；设为无上限后由模型平台自己决定，仍按实际用量计入薪资预算，并保留预留估算。</p>
+        <div class="fields">
+          <label class="field">最大总 tokens<small>输入 + 输出，每项任务</small>
+            <input id="limit-total" type="text" inputmode="numeric" placeholder="默认" autocomplete="off">
+          </label>
+          <label class="field">最大输出 tokens<small>包含模型思考 tokens</small>
+            <input id="limit-output" type="text" inputmode="numeric" placeholder="默认" autocomplete="off">
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="limit-total-unlimited"><span>最大总 tokens 无上限</span></label>
+        <label class="check"><input type="checkbox" id="limit-output-unlimited"><span>最大输出无上限</span></label>
+      </details>
       <div class="actions"><button type="submit" class="primary">保存</button><span id="rules-status" role="status"></span></div>
     </form>
   </section>

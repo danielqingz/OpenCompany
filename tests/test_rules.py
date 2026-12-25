@@ -84,6 +84,11 @@ class RulesRouteTest(test_http.RouteTest):
         self.request("/api/rules", {"rules": {"charter": "x" * 900}}, expected=409)
         self.request("/api/rules", {"charter": "x"}, expected=400)
         self.request("/api/rules", {"reset": ["charter"]}, origin="https://untrusted.example", expected=403)
+        self.assertEqual(self.request("/api/rules")["token_limits"], {"total": None, "output": None})
+        self.request("/api/rules", {"token_limits": {"total": "unlimited", "output": 32000}})
+        self.assertEqual(self.request("/api/rules")["token_limits"], {"total": "unlimited", "output": 32000})
+        self.request("/api/rules", {"token_limits": {"total": 1000, "output": 2000}}, expected=409)
+        self.request("/api/rules", {"token_limits": {"unknown": 1}}, expected=409)
 
     # Reuse the in-memory request helper only. The inherited cases run where they are defined.
     locals().update({name: None for name in dir(test_http.RouteTest) if name.startswith("test_")})

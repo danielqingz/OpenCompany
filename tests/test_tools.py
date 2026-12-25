@@ -17,7 +17,8 @@ from test_runtime import GOAL, TEST_KEY, plan
 class AdapterToolsTest(unittest.TestCase):
     def test_openai_sends_tools_and_counts_their_fees(self):
         tier = with_tools(tiers(PLATFORMS["openai"]["models"])["standard"], "openai")
-        self.assertEqual((tier.tools, tier.salary), (True, 24000 + TOOL_ROOM))
+        self.assertEqual((tier.tools, tier.salary),
+                         (True, tiers(PLATFORMS["openai"]["models"])["standard"].salary + TOOL_ROOM))
         class Fake(OpenAI):
             def post(self, route, body):
                 assert [t["type"] for t in body["tools"]] == ["web_search", "code_interpreter"]
@@ -116,7 +117,7 @@ class CompanyToolsTest(unittest.TestCase):
                 if item["task_id"] == "plan":
                     return plan(), 400, 100
                 # A tool loop that reads far more than a plain task is allowed to.
-                return dict(artifact=item["task"], verdict="pass"), 30000, 500, 55_000
+                return dict(artifact=item["task"], verdict="pass"), 50000, 500, 55_000
             return call
         return Company(self.db, factory, background=False)
 
@@ -127,9 +128,11 @@ class CompanyToolsTest(unittest.TestCase):
         self.assertEqual(self.seen[:2], [("plan", False, False), ("brief", True, True)])
         plain = tiers(PLATFORMS["openai"]["models"])["standard"]
         plan_entry, work = c.state["ledger"]
-        self.assertEqual(plan_entry["reservation"], reserve_for(plain))
-        self.assertEqual(work["reservation"], reserve_for(with_tools(plain, "openai")) + tool_reserve("openai"))
-        self.assertEqual((work["tools"], work["cost"]), (55_000, cost(plain, 30000, 500) + 55_000))
+        plan_agent = next(a for a in c.state["agents"] if a["id"] == c.find("plan")["agent"])
+        brief_agent = next(a for a in c.state["agents"] if a["id"] == c.find("brief")["agent"])
+        self.assertEqual(plan_entry["reservation"], reserve_for(c.task_tier(c.find("plan"), plan_agent)))
+        self.assertEqual(work["reservation"], reserve_for(c.task_tier(c.find("brief"), brief_agent)) + tool_reserve("openai"))
+        self.assertEqual((work["tools"], work["cost"]), (55_000, cost(plain, 50000, 500) + 55_000))
         self.assertEqual(c.state["run"]["status"], "running")  # 30k input would halt a task without tools.
         # Later milestones inherit the switch.
         for _ in range(40):
