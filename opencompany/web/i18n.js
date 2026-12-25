@@ -178,7 +178,7 @@ const EN={
 // Token limits in Advanced settings and truncation recovery
 '模型额度':'Model limits','最大总 tokens':'Maximum total tokens','最大输出 tokens':'Maximum output tokens','默认':'Default',
 '输入 + 输出，每项任务':'Input + output, per task','包含模型思考 tokens':'Includes model thinking tokens',
-'最大总 tokens 无上限':'No cap on total tokens','最大输出无上限':'No cap on output tokens','保存额度':'Save limits',
+'最大总 tokens 无上限':'No cap on total tokens','最大输出无上限':'No cap on output tokens',
 '单项任务可用的最大 tokens。留空沿用默认；设为无上限后由模型平台自己决定，仍按实际用量计入薪资预算，并保留预留估算。':'Maximum tokens one task may use. Leave blank for the default. Unlimited lets the platform decide; actual usage still counts against the pay budget, and a reservation is kept.',
 '留空沿用默认':'Blank uses the default','默认 常规 ':'Default standard ',' / 资深 ':' / senior ','输出被截断':'Output cut off','思考 ':'Thinking ',
 '请输入整数 tokens，或勾选无上限':'Enter a whole number of tokens, or tick unlimited',

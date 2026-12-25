@@ -189,14 +189,14 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--field);padding:1
 #goals .actions input{width:6rem}
 #goals details{margin-top:.8rem}
 #goals details p{white-space:pre-wrap}
-#rule-fields details{border-top:1px solid var(--line);padding:.7rem 0}
-#rule-fields summary{cursor:pointer}
+#rule-fields details,#token-limits{border-top:1px solid var(--line);padding:.7rem 0}
+#rule-fields summary,#token-limits summary{cursor:pointer}
 #rule-fields textarea{display:block;width:100%;margin-top:.6rem;line-height:1.7}
-#rules-status,#limits-status{color:var(--muted);font-size:.875rem}
-#token-limits{margin-top:10px}
+#rules-status{color:var(--muted);font-size:.875rem}
+#token-limits .hint{margin:.55rem 0 0}
+#token-limits .fields{margin-top:.75rem}
 #token-limits .check{display:inline-flex;gap:.45rem;align-items:center;margin:.65rem 1rem 0 0;font-size:.875rem;color:var(--muted)}
 #token-limits .check input{width:auto;margin:0;accent-color:var(--teal)}
-#token-limits .actions{margin-top:12px}
 #runs button{display:block;margin:.65rem 0;text-align:left;width:100%;overflow-wrap:anywhere}
 .record{display:flex;align-items:center;gap:.6rem}#runs .record>button:first-child{flex:1;min-width:0}#runs .record>button.quiet{width:auto}
 #runs button>small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:.25rem}

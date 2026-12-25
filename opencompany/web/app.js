@@ -1402,6 +1402,18 @@ function showTokenLimits(view) {
   };
   fill(cfg.total,'limit-total-unlimited','limit-total',hint('total')||tr('留空沿用默认'));
   fill(cfg.output,'limit-output-unlimited','limit-output',hint('output')||tr('留空沿用默认'));
+  $('limit-title').textContent=tr('模型额度')+((cfg.total!=null||cfg.output!=null)?tr(' · 已修改'):'');
+}
+function tokenLimitsFromForm() {
+  const read=(box,inp)=>{
+    if($(box).checked)return 'unlimited';
+    const text=$(inp).value.trim();
+    if(!text)return null;
+    if(!/^[0-9]+$/.test(text))return NaN;
+    return Number(text);
+  };
+  const token_limits={total:read('limit-total-unlimited','limit-total'),output:read('limit-output-unlimited','limit-output')};
+  return Object.values(token_limits).some(Number.isNaN)?null:token_limits;
 }
 async function saveRules(body) {
   $('rules-status').textContent=tr('正在保存…');
@@ -1411,17 +1423,14 @@ async function saveRules(body) {
     $('rules-status').textContent=tr('已保存');
   }catch(e){$('rules-status').textContent=e.message;}
 }
-async function saveTokenLimits(body) {
-  $('limits-status').textContent=tr('正在保存…');
-  try{
-    await request('/rules',body);
-    showRules(await request('/rules'+english));
-    $('limits-status').textContent=tr('已保存');
-  }catch(e){$('limits-status').textContent=e.message;}
-}
 $('rules').onsubmit=e=>{
   e.preventDefault();
-  saveRules({rules:Object.fromEntries([...ruleBoxes].map(([name,box])=>[name,box.value]))});
+  const token_limits=tokenLimitsFromForm();
+  if(!token_limits){
+    $('rules-status').textContent=tr('请输入整数 tokens，或勾选无上限');
+    return;
+  }
+  saveRules({rules:Object.fromEntries([...ruleBoxes].map(([name,box])=>[name,box.value])),token_limits});
 };
 for(const [box,inp] of [['limit-total-unlimited','limit-total'],['limit-output-unlimited','limit-output']]){
   $(box).onchange=()=>{
@@ -1429,28 +1438,11 @@ for(const [box,inp] of [['limit-total-unlimited','limit-total'],['limit-output-u
     if($(box).checked)$(inp).value='';
   };
 }
-$('token-limits').onsubmit=e=>{
-  e.preventDefault();
-  const read=(box,inp)=>{
-    if($(box).checked)return 'unlimited';
-    const text=$(inp).value.trim();
-    if(!text)return null;
-    if(!/^[0-9]+$/.test(text))return NaN;
-    return Number(text);
-  };
-  const token_limits={total:read('limit-total-unlimited','limit-total'),output:read('limit-output-unlimited','limit-output')};
-  if(Object.values(token_limits).some(Number.isNaN)){
-    $('limits-status').textContent=tr('请输入整数 tokens，或勾选无上限');
-    return;
-  }
-  saveTokenLimits({token_limits});
-};
 $('advanced-toggle').onclick=async()=>{
   const panel=$('advanced');
   panel.hidden=!panel.hidden;
   $('advanced-toggle').setAttribute('aria-expanded',String(!panel.hidden));
   $('rules-status').textContent='';
-  $('limits-status').textContent='';
   if(!panel.hidden){
     try{showRules(await request('/rules'+english));}
     catch(e){$('rules-status').textContent=e.message;}
