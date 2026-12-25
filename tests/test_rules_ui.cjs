@@ -20,7 +20,7 @@ const posts=()=>calls.filter(([url,body])=>url==='/api/rules'&&body).map(([,body
   assert.equal(charter.children[1].value,'默认章程');
   assert.equal(charter.children.length,2);
   assert.equal(review.children[0].textContent,'审核 · 已修改');
-  assert.equal(el('limit-title').textContent,'模型额度 · 已修改');
+  assert.equal(el('limit-title').textContent,'模型额度');
   assert.equal(el('limit-total').placeholder,'默认 常规 48000 / 资深 96000');
   assert.equal(el('limit-output').value,'32000');
   charter.children[1].value='少说废话。';

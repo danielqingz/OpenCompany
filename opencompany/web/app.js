@@ -1402,7 +1402,7 @@ function showTokenLimits(view) {
   };
   fill(cfg.total,'limit-total-unlimited','limit-total',hint('total')||tr('留空沿用默认'));
   fill(cfg.output,'limit-output-unlimited','limit-output',hint('output')||tr('留空沿用默认'));
-  $('limit-title').textContent=tr('模型额度')+((cfg.total!=null||cfg.output!=null)?tr(' · 已修改'):'');
+  $('limit-title').textContent=tr('模型额度');
 }
 function tokenLimitsFromForm() {
   const read=(box,inp)=>{
